@@ -20,6 +20,17 @@ jobs:
     uses: ./.github/workflows/security-repo.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
     with:
       zizmor_paths: ".github/ actions/"
+      opengrep_configs: "yaml/github-actions/security"
+      opengrep_paths: ".github"
+
+  security-container:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-container.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+    with:
+      dockerfile: "tests/fixtures/Dockerfile"
+      context: "."
+      image_tag: "reusable-actions-fixture:smoke"
 
   doc-framework:
     permissions:
@@ -43,7 +54,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - id: bin
+      - id: bin-tar
         uses: ./actions/install-pinned-binary # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
         with:
           name: actionlint
@@ -51,12 +62,27 @@ jobs:
           sha256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
           archive-type: tar.gz
 
-      - name: Verify installed binary
+      - name: Verify tar.gz binary install
         env:
-          BIN_PATH: ${{ steps.bin.outputs.binary-path }}
+          BIN_PATH: ${{ steps.bin-tar.outputs.binary-path }}
         run: |
           set -euo pipefail
           "$BIN_PATH" -version
+
+      - id: bin-raw
+        uses: ./actions/install-pinned-binary # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        with:
+          name: osv-scanner
+          url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+          sha256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+          archive-type: raw
+
+      - name: Verify raw binary install
+        env:
+          BIN_PATH: ${{ steps.bin-raw.outputs.binary-path }}
+        run: |
+          set -euo pipefail
+          "$BIN_PATH" --version
 
       - uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
         with:
@@ -67,3 +93,14 @@ jobs:
         run: |
           set -euo pipefail
           uv --version
+
+      - uses: ./actions/setup-node-pnpm # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        with:
+          install: "false"
+          browser: "false"
+
+      - name: Verify Node and pnpm installation
+        run: |
+          set -euo pipefail
+          node --version
+          pnpm --version

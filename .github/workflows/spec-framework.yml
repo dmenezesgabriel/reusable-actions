@@ -1,0 +1,42 @@
+name: Reusable engineering-kit spec-framework check
+
+on:
+  workflow_call:
+    inputs:
+      min_severity:
+        description: Minimum severity to fail on ("error" or "warning").
+        type: string
+        default: "error"
+      ekit_ref:
+        description: Git ref of dmenezesgabriel/engineering-kit to install `ekit` from.
+        type: string
+        default: "master"
+
+permissions: {}
+
+jobs:
+  spec-drift:
+    name: spec-drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.8"
+          checksum: "56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb"
+          enable-cache: false
+
+      - name: Audit spec-framework invariants
+        env:
+          MIN_SEVERITY: ${{ inputs.min_severity }}
+          EKIT_REF: ${{ inputs.ekit_ref }}
+        run: |
+          set -euo pipefail
+          uvx --from "git+https://github.com/dmenezesgabriel/engineering-kit@${EKIT_REF}" \
+            ekit drift . --rev HEAD --min-severity "$MIN_SEVERITY" --summary

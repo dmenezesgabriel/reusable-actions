@@ -24,7 +24,7 @@ uses: dmenezesgabriel/reusable-actions/.github/workflows/<name>.yml@<40-char-sha
 | `pages-deploy.yml` | Hardened GitHub Pages deploy from an uploaded `github-pages` artifact | `environment` |
 | `release-tag.yml` | Fork-safe `merge_commit_sha` annotated tagger for `release/*` PRs via GitHub App token | `owner`, `repository`, `app_client_id`, `tag_script` (secret: `app_private_key`) |
 | `conventional-commits.yml` | PR commit-subject & PR-title Conventional Commits enforcement (regex or `commitlint`/`cz`) | `check_pr_title`, `check_commits` |
-| `doc-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` | `min_severity`, `ekit_ref` |
+| `spec-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` (`doc-framework.yml` kept as deprecated alias until `v1.0.0`) | `min_severity`, `ekit_ref` |
 
 ## Composite Actions (`actions/<name>`)
 

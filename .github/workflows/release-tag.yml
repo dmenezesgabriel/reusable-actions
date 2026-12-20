@@ -1,0 +1,107 @@
+name: Reusable release tagger
+
+on:
+  workflow_call:
+    inputs:
+      app_client_id:
+        description: GitHub App client ID (from repository vars). Empty skips gracefully with a warning.
+        type: string
+        default: ""
+      tag_script:
+        description: "Repo-relative Python script that prints the release tag given `<root> <merge_sha>` (empty reads `chore(release): vX.Y.Z` directly)."
+        type: string
+        default: ""
+    secrets:
+      app_private_key:
+        description: GitHub App private key for pushing an annotated tag that triggers tag workflows.
+        required: false
+
+permissions: {}
+
+jobs:
+  tag:
+    name: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/')
+    permissions:
+      contents: read
+    steps:
+      - name: App credentials configured?
+        id: preflight
+        env:
+          APP_CLIENT_ID: ${{ inputs.app_client_id }}
+          APP_PRIVATE_KEY: ${{ secrets.app_private_key }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_CLIENT_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
+            echo "::warning::Release App credentials not configured — skipping release tag"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - id: app
+        if: ${{ steps.preflight.outputs.configured == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app_client_id }}
+          private-key: ${{ secrets.app_private_key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.preflight.outputs.configured == 'true' }}
+        with:
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 2
+
+      - name: Tag merged release commit
+        if: ${{ steps.preflight.outputs.configured == 'true' }}
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          TAG_SCRIPT: ${{ inputs.tag_script }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TAG_SCRIPT" ]; then
+            TAG="$(python3 "$TAG_SCRIPT" . "$MERGE_SHA")"
+          else
+            TAG="$(python3 -c '
+          import re, subprocess, sys
+          sha = sys.argv[1]
+          for ref in (sha, f"{sha}^2"):
+              p = subprocess.run(["git", "log", "-1", "--format=%s", ref], capture_output=True, text=True)
+              if p.returncode != 0:
+                  continue
+              m = re.match(r"^chore\(release\):\s*(v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?)$", p.stdout.strip())
+              if m:
+                  print(m.group(1))
+                  sys.exit(0)
+          ' "$MERGE_SHA")"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::warning::No 'chore(release): vX.Y.Z' commit found at ${MERGE_SHA}; skipping tag"
+            exit 0
+          fi
+          if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q .; then
+            echo "tag ${TAG} already exists; nothing to do"
+            exit 0
+          fi
+
+          BOT_USER_ID="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          git tag -a "$TAG" -m "$TAG" "$MERGE_SHA"
+          git push origin "refs/tags/${TAG}"
+          echo "tagged ${MERGE_SHA} as ${TAG}"

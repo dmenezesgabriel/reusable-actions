@@ -1,0 +1,51 @@
+name: Set up uv
+description: Install a version- and checksum-pinned uv toolchain and optionally sync the locked Python environment.
+
+inputs:
+  python-version:
+    description: Python version for setup-uv (empty string reads .python-version).
+    required: false
+    default: ""
+  uv-version:
+    description: Pinned uv version to install.
+    required: false
+    default: "0.11.8"
+  uv-checksum:
+    description: Expected SHA256 checksum for the pinned uv release on linux x86_64.
+    required: false
+    default: "56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb"
+  enable-cache:
+    description: Whether to enable setup-uv caching ("true" or "false").
+    required: false
+    default: "true"
+  sync:
+    description: Whether to run `uv sync --locked` after installing uv ("true" or "false").
+    required: false
+    default: "true"
+  all-packages:
+    description: Pass `--all-packages` to `uv sync --locked` for uv workspaces ("true" or "false").
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        version: ${{ inputs.uv-version }}
+        checksum: ${{ inputs.uv-checksum }}
+        enable-cache: ${{ inputs.enable-cache == 'true' }}
+        python-version: ${{ inputs.python-version }}
+
+    - name: Sync locked dependencies
+      if: ${{ inputs.sync == 'true' }}
+      shell: bash
+      env:
+        ALL_PACKAGES: ${{ inputs.all-packages }}
+      run: |
+        set -euo pipefail
+        if [ "$ALL_PACKAGES" = "true" ]; then
+          uv sync --locked --all-packages
+        else
+          uv sync --locked
+        fi

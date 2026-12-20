@@ -1,0 +1,26 @@
+name: Reusable GitHub Pages deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub Pages deployment environment name.
+        type: string
+        default: "github-pages"
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write # publish the uploaded Pages artifact
+      id-token: write # OIDC token required by actions/deploy-pages
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

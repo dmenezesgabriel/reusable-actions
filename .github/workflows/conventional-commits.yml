@@ -1,0 +1,88 @@
+name: Reusable Conventional Commits check
+
+on:
+  workflow_call:
+    inputs:
+      check_commits:
+        description: Validate every commit subject in the pull request range.
+        type: boolean
+        default: true
+      check_pr_title:
+        description: Validate the pull request title.
+        type: boolean
+        default: true
+      allowed_types:
+        description: Pipe-separated list of allowed Conventional Commit types.
+        type: string
+        default: "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
+
+permissions: {}
+
+jobs:
+  commit-messages:
+    name: commit-messages
+    if: ${{ inputs.check_commits && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      ALLOWED_TYPES: ${{ inputs.allowed_types }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate commit subjects
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import os, re, subprocess, sys
+
+          types = os.environ["ALLOWED_TYPES"]
+          pat = re.compile(rf"^({types})(\([a-z0-9._/-]+\))?!?: .+")
+          base = os.environ["BASE_SHA"]
+          head = os.environ["HEAD_SHA"]
+          out = subprocess.check_output(["git", "log", "--format=%H %s", f"{base}..{head}"], text=True)
+          bad = []
+          for line in out.splitlines():
+              sha, _, subj = line.partition(" ")
+              if subj.startswith(("Merge ", "Revert ")):
+                  continue
+              if not pat.match(subj):
+                  bad.append((sha[:8], subj))
+          if bad:
+              for sha, subj in bad:
+                  print(f"::error::Invalid Conventional Commit {sha}: {subj}")
+              sys.exit(1)
+          print("All pull request commit subjects match Conventional Commits.")
+          PY
+
+  pull-request-title:
+    name: pull-request-title
+    if: ${{ inputs.check_pr_title && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      ALLOWED_TYPES: ${{ inputs.allowed_types }}
+    steps:
+      - name: Validate pull request title
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import os, re, sys
+
+          types = os.environ["ALLOWED_TYPES"]
+          pat = re.compile(rf"^({types})(\([a-z0-9._/-]+\))?!?: .+")
+          title = os.environ["PR_TITLE"].strip()
+          if not pat.match(title):
+              print(f"::error::Invalid Conventional Commit PR title: {title}")
+              sys.exit(1)
+          print(f"Valid PR title: {title}")
+          PY

@@ -1,0 +1,74 @@
+name: Reusable container image scanner
+
+on:
+  workflow_call:
+    inputs:
+      dockerfile:
+        description: Path to Dockerfile.
+        type: string
+        default: "Dockerfile"
+      context:
+        description: Docker build context directory.
+        type: string
+        default: "."
+      target:
+        description: Optional Dockerfile build stage to target.
+        type: string
+        default: ""
+      image_tag:
+        description: Local image tag used for scanning.
+        type: string
+        default: "reusable-scan:local"
+      fail_on:
+        description: Minimum severity threshold for fixed CVEs to fail the job.
+        type: string
+        default: "medium"
+
+permissions: {}
+
+jobs:
+  grype:
+    name: grype
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      GRYPE_VERSION: "0.121.1"
+      GRYPE_SHA256: "bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned grype
+        run: |
+          set -euo pipefail
+          archive="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/${archive}"
+          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" grype
+
+      - name: Build target image
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          CONTEXT: ${{ inputs.context }}
+          TARGET: ${{ inputs.target }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          args=(build -f "$DOCKERFILE" --tag "$IMAGE_TAG")
+          if [ -n "$TARGET" ]; then
+            args+=(--target "$TARGET")
+          fi
+          docker "${args[@]}" "$CONTEXT"
+
+      - name: Scan image for fixed CVEs
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          FAIL_ON: ${{ inputs.fail_on }}
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/grype" "docker:${IMAGE_TAG}" --only-fixed --fail-on "$FAIL_ON"

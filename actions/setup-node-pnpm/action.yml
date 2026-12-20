@@ -1,0 +1,44 @@
+name: Set up Node and pnpm
+description: Install pinned Node.js, enable Corepack pnpm, install frozen dependencies, and optionally install Playwright Chromium.
+
+inputs:
+  node-version:
+    description: Exact Node.js version (e.g. "24.18.0").
+    required: false
+    default: "24.18.0"
+  install:
+    description: Run `pnpm install --frozen-lockfile` ("true" or "false").
+    required: false
+    default: "true"
+  browser:
+    description: Install Playwright Chromium and its OS dependencies ("true" or "false").
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+
+    - name: Enable pinned pnpm via Corepack
+      shell: bash
+      run: |
+        set -euo pipefail
+        corepack enable
+
+    - name: Install frozen dependencies
+      if: ${{ inputs.install == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        pnpm install --frozen-lockfile
+
+    - name: Install Playwright Chromium
+      if: ${{ inputs.browser == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        pnpm exec playwright install --with-deps chromium

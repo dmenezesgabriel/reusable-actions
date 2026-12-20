@@ -1,6 +1,6 @@
 # reusable-actions
 
-Centralized, hardened, SHA-pinned GitHub Actions reusable workflows and composite actions for `dmenezesgabriel/*` public repositories. All checks run 100% open source in GitHub Actions with zero third-party SaaS portals.
+Centralized, hardened, SHA-pinned GitHub Actions reusable workflows and composite actions. All checks run 100% open source in GitHub Actions with zero third-party SaaS portals.
 
 ## Security & Supply-Chain Contract
 
@@ -93,14 +93,8 @@ See [ADR-0002](docs/adr/0002-reusable-actions-boundaries.md):
 Run the same checks locally before pushing:
 
 ```bash
-actionlint                                             # GitHub Actions syntax & type checks
+actionlint                                                 # GitHub Actions syntax & type checks
 uvx zizmor --persona pedantic --offline .github/ actions/  # Supply-chain & template-injection audit
-ekit drift . --rev HEAD --min-severity error --summary # Spec-framework doc invariant check
-gh act -j smoke-test-actions                           # Local Docker smoke test of composite actions
+ekit drift . --rev HEAD --min-severity error --summary     # Spec-framework doc invariant check
+gh act -j smoke-test-actions                               # Local Docker smoke test of composite actions
 ```
-
-## Adoption Status
-
-- **Wave 1 (Live on `v0.1.2`, protected by Repository Rulesets):** `reusable-actions`, `autopilot`, `engineering-kit`, `mlops`.
-- **Wave 2 (Queued — idle hardened repos):** `claude-acc-manager`, `jupydroid`.
-- **Wave 3 (Queued — active worker repos once idle):** `bi-as-code`.

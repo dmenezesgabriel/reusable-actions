@@ -44,7 +44,7 @@ Consuming public repositories invoke `.github/workflows/*.yml` via `workflow_cal
 - `.github/workflows/pages-deploy.yml` — GitHub Pages artifact deployment.
 - `.github/workflows/release-tag.yml` — Fork-safe GitHub App merge-commit tagger.
 - `.github/workflows/conventional-commits.yml` — PR commit-subject and PR-title Conventional Commits validator.
-- `.github/workflows/doc-framework.yml` — `engineering-kit` (`ekit drift`) doc-invariant gate.
+- `.github/workflows/spec-framework.yml` — `engineering-kit` (`ekit drift`) spec-invariant gate (`doc-framework.yml` retained as deprecated alias until `v1.0.0`).
 - `actions/install-pinned-binary/`, `actions/setup-uv/`, `actions/setup-node-pnpm/` — Reusable composite actions.
 
 ## 6. Runtime view

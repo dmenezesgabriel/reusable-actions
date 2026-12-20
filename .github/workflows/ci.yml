@@ -32,10 +32,10 @@ jobs:
       context: "."
       image_tag: "reusable-actions-fixture:smoke"
 
-  doc-framework:
+  spec-framework:
     permissions:
       contents: read
-    uses: ./.github/workflows/doc-framework.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+    uses: ./.github/workflows/spec-framework.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
 
   conventional-commits:
     if: ${{ github.event_name == 'pull_request' }}

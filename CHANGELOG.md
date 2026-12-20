@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.1.1...v0.1.2) (2026-12-20)
+
+
+### Features
+
+* add spec-framework.yml as canonical ekit drift reusable workflow ([#3](https://github.com/dmenezesgabriel/reusable-actions/issues/3)) ([24322d9](https://github.com/dmenezesgabriel/reusable-actions/commit/24322d9e638ec3cfc50489149d954a951f77bb1e))
+
 ## [0.1.1](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.1.0...v0.1.1) (2026-12-20)
 
 

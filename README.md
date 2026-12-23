@@ -70,7 +70,7 @@ jobs:
 | `pages-deploy.yml` | Hardened GitHub Pages deploy from an uploaded `github-pages` artifact (exposes `outputs.page_url`) | `environment` |
 | `release-tag.yml` | Fork-safe `merge_commit_sha` annotated tagger for `release/*` PRs via GitHub App token | `owner`, `repository`, `app_client_id`, `tag_script` (secret: `app_private_key`) |
 | `conventional-commits.yml` | PR commit-subject & PR-title Conventional Commits enforcement | `check_pr_title`, `check_commits` |
-| `spec-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` (`doc-framework.yml` kept as deprecated alias until `v1.0.0`) | `min_severity`, `ekit_ref` (default: full SHA of `engineering-kit` `v0.2.0`, not a moving branch) |
+| `spec-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` (`doc-framework.yml` kept as deprecated alias until `v1.0.0`) | `min_severity`, `ekit_ref` (default: full SHA of `engineering-kit` `v0.3.0`, not a moving branch) |
 
 ## Composite Actions (`actions/<name>`)
 

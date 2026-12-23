@@ -10,10 +10,10 @@ on:
       ekit_ref:
         description: >-
           Git ref of dmenezesgabriel/engineering-kit to install `ekit` from.
-          Defaults to the full commit SHA of the v0.2.0 release; pass a SHA
+          Defaults to the full commit SHA of the v0.3.0 release; pass a SHA
           (or tag) to pin another version.
         type: string
-        default: "358a45a8da81b9db17b3e063e3b6c51d83d69165" # v0.2.0
+        default: "33e60e6150a03b8a2ccb0001b23c9d33d3819c83" # v0.3.0
 
 permissions: {}
 

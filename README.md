@@ -8,7 +8,7 @@ Every workflow and composite action in this repository enforces these invariants
 
 - **Default-deny permissions (OWASP CI/CD-SEC-2):** Top-level `permissions: {}` on every workflow; each job declares only the minimal scopes it needs (with inline comments explaining every `write` scope).
 - **Immutable SHA pinning (OWASP CI/CD-SEC-8):** Every `uses:` reference is pinned to a full 40-character commit SHA with its `# vX.Y.Z` tag comment. Every downloaded binary uses `curl -fsSL --retry 3` and is verified against a pinned SHA-256 checksum (`sha256sum -c -`).
-- **Explicit LTS runners:** Every job pins `runs-on: ubuntu-24.04` (never floating `ubuntu-latest`) so upstream GitHub runner image rollouts cannot break CI without an explicit PR.
+- **Explicit LTS runners:** Every job pins `runs-on: ubuntu-24.04` (or `ubuntu-24.04-arm` for the `setup-uv` architecture smoke test; never floating `ubuntu-latest`) so upstream GitHub runner image rollouts cannot break CI without an explicit PR.
 - **Credential & runaway-job hygiene:** Every `actions/checkout` sets `persist-credentials: false`; every job declares `timeout-minutes:`; dynamic `inputs.*` and `github.event.*` values pass through `env:`, never interpolated directly into `run:` scripts.
 - **Self-contained reusable workflows:** Reusable workflows under `.github/workflows/` never call `./actions/...`, avoiding cross-repo local-path resolution errors for external callers.
 - **Dependency cooldowns (OWASP CI/CD-SEC-3):** `.github/dependabot.yml` enforces a 7-day `cooldown` on updates.

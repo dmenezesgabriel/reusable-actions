@@ -8,7 +8,7 @@ Every workflow and composite action in this repository enforces these invariants
 
 - **Default-deny permissions (OWASP CI/CD-SEC-2):** Top-level `permissions: {}` on every workflow; each job declares only the minimal scopes it needs (with inline comments explaining every `write` scope).
 - **Immutable SHA pinning (OWASP CI/CD-SEC-8):** Every `uses:` reference is pinned to a full 40-character commit SHA with its `# vX.Y.Z` tag comment. Every downloaded binary uses `curl -fsSL --retry 3` and is verified against a pinned SHA-256 checksum (`sha256sum -c -`).
-- **Explicit LTS runners:** Every job pins `runs-on: ubuntu-24.04` (never floating `ubuntu-latest`) so upstream GitHub runner image rollouts cannot break CI without an explicit PR.
+- **Explicit LTS runners:** Every job pins `runs-on: ubuntu-24.04` (or `ubuntu-24.04-arm` for the `setup-uv` architecture smoke test; never floating `ubuntu-latest`) so upstream GitHub runner image rollouts cannot break CI without an explicit PR.
 - **Credential & runaway-job hygiene:** Every `actions/checkout` sets `persist-credentials: false`; every job declares `timeout-minutes:`; dynamic `inputs.*` and `github.event.*` values pass through `env:`, never interpolated directly into `run:` scripts.
 - **Self-contained reusable workflows:** Reusable workflows under `.github/workflows/` never call `./actions/...`, avoiding cross-repo local-path resolution errors for external callers.
 - **Dependency cooldowns (OWASP CI/CD-SEC-3):** `.github/dependabot.yml` enforces a 7-day `cooldown` on updates.
@@ -77,8 +77,27 @@ jobs:
 | Action | Purpose |
 | --- | --- |
 | `actions/install-pinned-binary` | Downloads a release binary/tarball with `curl -fsSL --retry 3`, verifies `sha256sum`, and extracts/installs to `RUNNER_TEMP` |
-| `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version/checksum + optional `uv sync --locked` |
+| `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version with a per-architecture checksum (Linux X64/ARM64) + optional `uv sync` (see [`setup-uv` inputs](#setup-uv-inputs)) |
 | `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` + `corepack enable` + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
+
+### `setup-uv` inputs
+
+| Input | Default | Notes |
+| --- | --- | --- |
+| `python-version` | `""` | Empty reads `.python-version`; with neither, the runner's **system Python** is used (version depends on the runner image). |
+| `uv-version` | `0.11.8` | Built-in checksums exist only for this version; for another version also pass `uv-checksum`. |
+| `uv-checksum` | `""` | Empty selects the built-in SHA256 for `uv-version` on the runner (Linux `X64` or `ARM64`); unsupported OS/arch fails naming it. Set to override. |
+| `enable-cache` | `"false"` | Secure by default (no cache poisoning in release/deploy jobs); opt in with `"true"` from build/test jobs. |
+| `sync` | `"true"` | Run `uv sync` after installing uv. |
+| `sync-args` | `--locked` | Whitespace-separated `uv sync` arguments. **Replaces** the default (`--locked` and `--frozen` conflict). Passed via `env`, split into a bash array, never interpolated into the script; no shell quoting. |
+
+```yaml
+- uses: dmenezesgabriel/reusable-actions/actions/setup-uv@<full-sha> # vX.Y.Z
+  with:
+    python-version: "3.12"
+    enable-cache: "true" # build/test jobs only
+    sync-args: --all-packages --dev --frozen --extra transformers --extra evaluation
+```
 
 ## What Stays Local in Consuming Repos
 

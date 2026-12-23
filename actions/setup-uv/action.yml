@@ -1,51 +1,89 @@
 name: Set up uv
-description: Install a version- and checksum-pinned uv toolchain and optionally sync the locked Python environment.
+description: Install a version- and checksum-pinned uv toolchain (Linux x86_64 and aarch64) and optionally sync the Python environment.
 
 inputs:
   python-version:
-    description: Python version for setup-uv (empty string reads .python-version).
+    description: >-
+      Python version for setup-uv. When empty, setup-uv reads `.python-version`;
+      if the repository has none either, the runner's system Python is used
+      (e.g. /usr/bin/python3 at whatever version the runner image ships).
     required: false
     default: ""
   uv-version:
-    description: Pinned uv version to install.
+    description: >-
+      uv version to install. Built-in checksums exist only for the default;
+      for any other version also pass `uv-checksum`.
     required: false
     default: "0.11.8"
   uv-checksum:
-    description: Expected SHA256 checksum for the pinned uv release on linux x86_64.
+    description: >-
+      SHA256 of the uv release archive for this runner's OS/architecture.
+      Empty picks the built-in checksum for `uv-version` and the runner
+      (Linux X64 or ARM64); the action fails if none is known.
     required: false
-    default: "56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb"
+    default: ""
   enable-cache:
-    description: Whether to enable setup-uv caching ("true" or "false").
-    required: false
-    default: "true"
-  sync:
-    description: Whether to run `uv sync --locked` after installing uv ("true" or "false").
-    required: false
-    default: "true"
-  all-packages:
-    description: Pass `--all-packages` to `uv sync --locked` for uv workspaces ("true" or "false").
+    description: >-
+      Whether to enable setup-uv caching ("true" or "false"). Off by default
+      so release/deploy jobs are never exposed to cache poisoning; opt in
+      from build/test jobs.
     required: false
     default: "false"
+  sync:
+    description: Whether to run `uv sync` after installing uv ("true" or "false").
+    required: false
+    default: "true"
+  sync-args:
+    description: >-
+      Whitespace-separated arguments for `uv sync`, e.g.
+      `--all-packages --dev --frozen --extra evaluation`. Replaces the
+      default rather than extending it (`--locked` and `--frozen` are mutually
+      exclusive in uv); no shell quoting is honored.
+    required: false
+    default: "--locked"
 
 runs:
   using: composite
   steps:
+    # Inputs reach the scripts only through env:, never through ${{ }} in run:.
+    - name: Resolve uv checksum
+      id: checksum
+      shell: bash
+      env:
+        CHECKSUM_OVERRIDE: ${{ inputs.uv-checksum }}
+        UV_VERSION: ${{ inputs.uv-version }}
+      run: |
+        set -euo pipefail
+        if [ -n "$CHECKSUM_OVERRIDE" ]; then
+          echo "value=$CHECKSUM_OVERRIDE" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # Verified against https://github.com/astral-sh/uv/releases/download/<version>/uv-<triple>.tar.gz.sha256
+        # Add one line per supported uv version/arch when bumping uv.
+        case "$RUNNER_OS/$RUNNER_ARCH/$UV_VERSION" in
+          Linux/X64/0.11.8) checksum=56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb ;;
+          Linux/ARM64/0.11.8) checksum=eee8dd658d20e5ac85fec9c2326b6cbc9d83a1eef09ef07433e58698ac849591 ;;
+          *)
+            echo "::error::No built-in uv checksum for '$RUNNER_OS/$RUNNER_ARCH/$UV_VERSION' (expected Linux/X64 or Linux/ARM64 with uv 0.11.8); pass the uv-checksum input." >&2
+            exit 1
+            ;;
+        esac
+        echo "value=$checksum" >> "$GITHUB_OUTPUT"
+
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       with:
         version: ${{ inputs.uv-version }}
-        checksum: ${{ inputs.uv-checksum }}
+        checksum: ${{ steps.checksum.outputs.value }}
         enable-cache: ${{ inputs.enable-cache == 'true' }}
         python-version: ${{ inputs.python-version }}
 
-    - name: Sync locked dependencies
+    - name: Sync dependencies
       if: ${{ inputs.sync == 'true' }}
       shell: bash
       env:
-        ALL_PACKAGES: ${{ inputs.all-packages }}
+        SYNC_ARGS: ${{ inputs.sync-args }}
       run: |
         set -euo pipefail
-        if [ "$ALL_PACKAGES" = "true" ]; then
-          uv sync --locked --all-packages
-        else
-          uv sync --locked
-        fi
+        # Newlines become spaces so folded YAML scalars split like one line.
+        read -r -a args <<< "${SYNC_ARGS//$'\n'/ }"
+        uv sync "${args[@]}"

@@ -77,8 +77,27 @@ jobs:
 | Action | Purpose |
 | --- | --- |
 | `actions/install-pinned-binary` | Downloads a release binary/tarball with `curl -fsSL --retry 3`, verifies `sha256sum`, and extracts/installs to `RUNNER_TEMP` |
-| `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version/checksum + optional `uv sync --locked` |
+| `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version with a per-architecture checksum (Linux X64/ARM64) + optional `uv sync` (see [`setup-uv` inputs](#setup-uv-inputs)) |
 | `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` + `corepack enable` + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
+
+### `setup-uv` inputs
+
+| Input | Default | Notes |
+| --- | --- | --- |
+| `python-version` | `""` | Empty reads `.python-version`; with neither, the runner's **system Python** is used (version depends on the runner image). |
+| `uv-version` | `0.11.8` | Built-in checksums exist only for this version; for another version also pass `uv-checksum`. |
+| `uv-checksum` | `""` | Empty selects the built-in SHA256 for `uv-version` on the runner (Linux `X64` or `ARM64`); unsupported OS/arch fails naming it. Set to override. |
+| `enable-cache` | `"false"` | Secure by default (no cache poisoning in release/deploy jobs); opt in with `"true"` from build/test jobs. |
+| `sync` | `"true"` | Run `uv sync` after installing uv. |
+| `sync-args` | `--locked` | Whitespace-separated `uv sync` arguments. **Replaces** the default (`--locked` and `--frozen` conflict). Passed via `env`, split into a bash array, never interpolated into the script; no shell quoting. |
+
+```yaml
+- uses: dmenezesgabriel/reusable-actions/actions/setup-uv@<full-sha> # vX.Y.Z
+  with:
+    python-version: "3.12"
+    enable-cache: "true" # build/test jobs only
+    sync-args: --all-packages --dev --frozen --extra transformers --extra evaluation
+```
 
 ## What Stays Local in Consuming Repos
 

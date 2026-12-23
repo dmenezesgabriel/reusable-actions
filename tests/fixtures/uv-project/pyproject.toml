@@ -1,0 +1,12 @@
+[project]
+name = "uv-fixture"
+version = "0.0.0"
+description = "Tiny project used by CI to exercise actions/setup-uv."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+demo = ["six==1.17.0"]
+
+[tool.uv]
+package = false

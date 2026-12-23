@@ -104,3 +104,51 @@ jobs:
           set -euo pipefail
           node --version
           pnpm --version
+
+  smoke-test-setup-uv:
+    name: smoke-test-setup-uv (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Caching stays at its default ("false"); sync-args exercises both
+      # the --project redirect and an optional extra on the fixture.
+      - uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        with:
+          python-version: "3.12"
+          sync-args: >-
+            --locked
+            --project tests/fixtures/uv-project
+            --extra demo
+
+      - name: Verify uv version and extra sync args
+        run: |
+          set -euo pipefail
+          test "$(uv --version | cut -d' ' -f2)" = "0.11.8"
+          uv --project tests/fixtures/uv-project run --no-sync python -c "import six; print(six.__version__)"
+
+      # Runs after the positive checks: a cached uv 0.11.8 would skip
+      # checksum verification, so use a version that is not installed yet.
+      - id: wrong-checksum
+        uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        continue-on-error: true
+        with:
+          uv-version: "0.11.7"
+          uv-checksum: "0000000000000000000000000000000000000000000000000000000000000000"
+          sync: "false"
+
+      - name: Verify wrong checksum override fails
+        env:
+          WRONG_CHECKSUM_OUTCOME: ${{ steps.wrong-checksum.outcome }}
+        run: |
+          set -euo pipefail
+          test "$WRONG_CHECKSUM_OUTCOME" = "failure"

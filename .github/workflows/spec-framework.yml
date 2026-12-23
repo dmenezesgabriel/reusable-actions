@@ -10,10 +10,12 @@ on:
       ekit_ref:
         description: >-
           Git ref of dmenezesgabriel/engineering-kit to install `ekit` from.
-          Defaults to the full commit SHA of the v0.3.0 release; pass a SHA
-          (or tag) to pin another version.
+          Empty (the default) uses the commit SHA pinned in `ekit-ref.txt` of
+          this repository at the version of this workflow you call, kept on
+          the latest release by bump-ekit-ref.yml. Pass a SHA (or tag) to
+          pin another version.
         type: string
-        default: "33e60e6150a03b8a2ccb0001b23c9d33d3819c83" # v0.3.0
+        default: ""
 
 permissions: {}
 
@@ -39,7 +41,18 @@ jobs:
         env:
           MIN_SEVERITY: ${{ inputs.min_severity }}
           EKIT_REF: ${{ inputs.ekit_ref }}
+          # The called workflow's own repo and commit, not the caller's.
+          PIN_REPO: ${{ job.workflow_repository }}
+          PIN_SHA: ${{ job.workflow_sha }}
         run: |
           set -euo pipefail
+          if [[ -z $EKIT_REF ]]; then
+            pin=$(curl --fail --silent --show-error --proto '=https' \
+              "https://raw.githubusercontent.com/${PIN_REPO}/${PIN_SHA}/ekit-ref.txt")
+            read -r EKIT_REF _ <<< "$pin"
+            [[ $EKIT_REF =~ ^[0-9a-f]{40}$ ]] \
+              || { echo "ekit-ref.txt at ${PIN_REPO}@${PIN_SHA}: '${pin}' does not start with a 40-hex SHA" >&2; exit 1; }
+          fi
+          echo "Installing ekit from engineering-kit@${EKIT_REF}"
           uvx --from "git+https://github.com/dmenezesgabriel/engineering-kit@${EKIT_REF}" \
             ekit drift . --rev HEAD --min-severity "$MIN_SEVERITY" --summary

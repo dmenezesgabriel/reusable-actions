@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.1.2...v0.2.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **setup-uv:** `enable-cache` now defaults to "false" and the `all-packages` input is removed in favour of `sync-args`.
+
+### Features
+
+* **setup-uv:** per-arch checksum, cache off by default, sync-args ([#7](https://github.com/dmenezesgabriel/reusable-actions/issues/7)) ([c50a0d1](https://github.com/dmenezesgabriel/reusable-actions/commit/c50a0d1387c78de8517b9c28bf69884b8eede0c3))
+
 ## [0.1.2](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.1.1...v0.1.2) (2026-12-20)
 
 

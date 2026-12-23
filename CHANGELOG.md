@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.1...v0.2.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **spec-framework:** default ekit_ref to the v0.3.0 commit SHA ([#11](https://github.com/dmenezesgabriel/reusable-actions/issues/11)) ([e1d7561](https://github.com/dmenezesgabriel/reusable-actions/commit/e1d756183268b9f0a0bc3555142017b0a0e60671))
+
 ## [0.2.1](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.0...v0.2.1) (2026-12-23)
 
 

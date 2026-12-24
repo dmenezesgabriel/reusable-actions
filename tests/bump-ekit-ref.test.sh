@@ -87,7 +87,8 @@ test_bumps_pin_file_and_opens_pr() {
   release v0.3.1 "$sha"; run_bump "$dir" > /dev/null
   check "pin file holds new SHA + tag" test "$(cat "$(pin_file "$dir")")" = "$sha # v0.3.1"
   check "PR opened with conventional title" grep -q "pr create .*--title fix(spec-framework): pin engineering-kit to v0.3.1" "$dir/gh.log"
-  check "CI dispatched on the bump branch" grep -q "workflow run ci.yml --ref $BRANCH" "$dir/gh.log"
+  check "PR body names the close+reopen maintenance step" grep -q "Close and reopen this PR to trigger required CI" "$dir/gh.log"
+  check "no workflow dispatch call" fails grep -q "workflow run" "$dir/gh.log"
   check "bump branch pushed to origin" pushed_sha "$dir"
 }
 
@@ -115,7 +116,7 @@ test_rerun_is_idempotent() {
   git -C "$dir/work" switch --quiet main    # a new scheduled run starts from main
   run_bump "$dir" > /dev/null
   check "second run leaves the pushed branch untouched" test "$(pushed_sha "$dir")" = "$before"
-  check "second run makes no PR or dispatch calls" test "$(wc -l < "$dir/gh.log")" -eq "$calls"
+  check "second run makes no further gh calls" test "$(wc -l < "$dir/gh.log")" -eq "$calls"
 }
 
 test_already_current_does_nothing() {

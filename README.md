@@ -72,6 +72,8 @@ jobs:
 | `conventional-commits.yml` | PR commit-subject & PR-title Conventional Commits enforcement | `check_pr_title`, `check_commits` |
 | `spec-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` (`doc-framework.yml` kept as deprecated alias until `v1.0.0`) | `min_severity`, `ekit_ref` (default empty: the full commit SHA in [`ekit-ref.txt`](ekit-ref.txt) at the version you call, bumped to the latest `engineering-kit` release by `bump-ekit-ref.yml`; never a moving branch) |
 
+Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_request` CI does not start automatically and `workflow_dispatch` runs do not satisfy the PR's required checks. Close and reopen the PR (as with `release-please` PRs) to run required CI before merging.
+
 ## Composite Actions (`actions/<name>`)
 
 | Action | Purpose |

@@ -1,0 +1,9 @@
+# actionlint 1.7.12 predates the documented `job.workflow_*` context
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context)
+# and rejects it. Silence only those two properties, and only in the files that
+# read their own repo and SHA to find ekit-ref.txt. Drop this file once the
+# pinned actionlint knows the properties.
+paths:
+  .github/workflows/{spec,doc}-framework.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

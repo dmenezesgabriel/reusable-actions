@@ -1,0 +1,41 @@
+name: Bump ekit_ref
+
+# Keeps ekit-ref.txt, the engineering-kit pin that spec-framework.yml /
+# doc-framework.yml fall back to, on the latest engineering-kit release.
+# Dependabot cannot do this: the pin is not a `uses:` ref. The pin is a plain
+# file because GITHUB_TOKEN may not push changes to .github/workflows/.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump-ekit-ref
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the bump/ekit-ref branch
+      pull-requests: write # open or refresh the bump PR
+      actions: write # dispatch ci.yml on that branch (GITHUB_TOKEN pushes do not trigger pull_request CI)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Bump ekit_ref and open or refresh the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          scripts/bump-ekit-ref.sh

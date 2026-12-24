@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.2...v0.2.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **setup-uv:** bump astral-sh/setup-uv to v10.4.2 and track composite actions in dependabot ([#14](https://github.com/dmenezesgabriel/reusable-actions/issues/14)) ([037a4e6](https://github.com/dmenezesgabriel/reusable-actions/commit/037a4e6807efa1c240d516b51209580da5ad3250))
+
 ## [0.2.2](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.1...v0.2.2) (2026-12-23)
 
 

@@ -1,7 +1,11 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/actions/install-pinned-binary"
+      - "/actions/setup-node-pnpm"
+      - "/actions/setup-uv"
     schedule:
       interval: "weekly"
       day: "monday"

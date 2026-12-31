@@ -4,13 +4,17 @@ on:
   workflow_call:
     inputs:
       app_client_id:
-        description: GitHub App client ID (from repository vars). Empty skips gracefully with a warning.
+        description: GitHub App client ID (from repository vars). Missing credentials fail unless require_credentials is false.
         type: string
         default: ""
       tag_script:
-        description: "Repo-relative Python script that prints the release tag given `<root> <merge_sha>` (empty reads `chore(release): vX.Y.Z` directly)."
+        description: "Repo-relative Python script that prints the release tag given `<root> <merge_sha>` (empty parses `chore(release): X.Y.Z` or `chore(release): vX.Y.Z` and always prints `vX.Y.Z`)."
         type: string
         default: ""
+      require_credentials:
+        description: Fail when App credentials are missing. Set false to warn and skip instead.
+        type: boolean
+        default: true
     secrets:
       app_private_key:
         description: GitHub App private key for pushing an annotated tag that triggers tag workflows.
@@ -35,14 +39,27 @@ jobs:
         env:
           APP_CLIENT_ID: ${{ inputs.app_client_id }}
           APP_PRIVATE_KEY: ${{ secrets.app_private_key }}
+          REQUIRE_CREDENTIALS: ${{ inputs.require_credentials }}
         run: |
           set -euo pipefail
-          if [ -z "$APP_CLIENT_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
-            echo "::warning::Release App credentials not configured — skipping release tag"
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          missing=()
+          if [ -z "$APP_CLIENT_ID" ]; then
+            missing+=("app_client_id")
           fi
+          if [ -z "$APP_PRIVATE_KEY" ]; then
+            missing+=("app_private_key")
+          fi
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$REQUIRE_CREDENTIALS" = "false" ]; then
+            echo "::warning::Release App credentials not configured (missing: ${missing[*]}) - skipping release tag"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Release App credentials not configured (missing: ${missing[*]}); set require_credentials: false to warn and skip instead"
+          exit 1
 
       - id: app
         if: ${{ steps.preflight.outputs.configured == 'true' }}
@@ -73,34 +90,69 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$TAG_SCRIPT" ]; then
-            TAG="$(python3 "$TAG_SCRIPT" . "$MERGE_SHA")"
+            if ! TAG="$(python3 "$TAG_SCRIPT" . "$MERGE_SHA")"; then
+              echo "::error::tag_script '${TAG_SCRIPT}' failed for ${MERGE_SHA}; expected it to print a tag like vX.Y.Z"
+              exit 1
+            fi
+            if [ -z "$TAG" ]; then
+              echo "::error::tag_script '${TAG_SCRIPT}' printed nothing for ${MERGE_SHA}; expected a tag like vX.Y.Z"
+              exit 1
+            fi
           else
-            TAG="$(python3 -c '
+            if ! TAG="$(python3 -c '
           import re, subprocess, sys
           sha = sys.argv[1]
-          for ref in (sha, f"{sha}^2"):
-              p = subprocess.run(["git", "log", "-1", "--format=%s", ref], capture_output=True, text=True)
-              if p.returncode != 0:
-                  continue
-              m = re.match(r"^chore\(release\):\s*(v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?)$", p.stdout.strip())
-              if m:
-                  print(m.group(1))
+          pattern = re.compile(r"chore\(release\):\s*v?([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?)(?: \(#[0-9]+\))?")
+          own = subprocess.run(["git", "log", "-1", "--format=%s", sha], capture_output=True, text=True)
+          if own.returncode != 0:
+              print(f"::error::{sha} is not a commit in this checkout; expected a chore(release): X.Y.Z or chore(release): vX.Y.Z commit", file=sys.stderr)
+              sys.exit(1)
+          inspected = [(sha, own.stdout.strip())]
+          second = subprocess.run(["git", "log", "-1", "--format=%s", f"{sha}^2"], capture_output=True, text=True)
+          if second.returncode == 0:
+              inspected.append((f"{sha}^2", second.stdout.strip()))
+          for ref, subject in inspected:
+              match = pattern.fullmatch(subject)
+              if match:
+                  print("v" + match.group(1))
                   sys.exit(0)
-          ' "$MERGE_SHA")"
+          described = ", ".join(f"{ref}: {subject!r}" for ref, subject in inspected)
+          print(f"::error::No release commit found for {sha}; inspected subjects: {described}; expected chore(release): X.Y.Z or chore(release): vX.Y.Z (optional -prerelease suffix)", file=sys.stderr)
+          sys.exit(1)
+          ' "$MERGE_SHA")"; then
+              exit 1
+            fi
           fi
-          if [ -z "$TAG" ]; then
-            echo "::warning::No 'chore(release): vX.Y.Z' commit found at ${MERGE_SHA}; skipping tag"
-            exit 0
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}' from ${TAG_SCRIPT:-built-in parser}; expected vX.Y.Z (optional -prerelease suffix)"
+            exit 1
           fi
-          if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q .; then
-            echo "tag ${TAG} already exists; nothing to do"
-            exit 0
+
+          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! LS_REMOTE="$(git ls-remote origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}")"; then
+            echo "::error::git ls-remote failed while checking whether tag ${TAG} exists; refusing to tag ${MERGE_SHA}"
+            exit 1
+          fi
+          if [ -n "$LS_REMOTE" ]; then
+            TAG_SHA="$(awk -v ref="refs/tags/${TAG}" '$2 == ref {print $1}' <<< "$LS_REMOTE")"
+            PEELED_SHA="$(awk -v ref="refs/tags/${TAG}^{}" '$2 == ref {print $1}' <<< "$LS_REMOTE")"
+            EXISTING_SHA="${PEELED_SHA:-$TAG_SHA}"
+            if [ -z "$EXISTING_SHA" ]; then
+              echo "::error::Unexpected git ls-remote output while checking tag ${TAG}: ${LS_REMOTE}"
+              exit 1
+            fi
+            if [ "$EXISTING_SHA" = "$MERGE_SHA" ]; then
+              echo "tag ${TAG} already exists at ${MERGE_SHA}; nothing to do"
+              exit 0
+            fi
+            echo "::error::tag ${TAG} already exists at ${EXISTING_SHA}, not at merge commit ${MERGE_SHA}; refusing to move it"
+            exit 1
           fi
 
           BOT_USER_ID="$(gh api "users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
           git tag -a "$TAG" -m "$TAG" "$MERGE_SHA"
           git push origin "refs/tags/${TAG}"

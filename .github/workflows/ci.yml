@@ -43,6 +43,20 @@ jobs:
       contents: read
     uses: ./.github/workflows/conventional-commits.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
 
+  test-release-tag:
+    name: test-release-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run release-tag tests
+        run: tests/release-tag.test.sh
+
   smoke-test-actions:
     name: smoke-test-actions
     runs-on: ubuntu-24.04

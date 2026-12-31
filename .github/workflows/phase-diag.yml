@@ -33,7 +33,7 @@ jobs:
           NEW="${RUNNER_TEMP}/g0.124.0/grype"
           DB="${RUNNER_TEMP}/db"
           mkdir -p "$DB"
-          "$NEW" -q db update
+          GRYPE_DB_CACHE_DIR="$DB" "$NEW" -q db update
           echo "=== import.json ==="
           cat "$DB/6/import.json" || true
           echo "=== db files ==="

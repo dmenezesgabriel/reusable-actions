@@ -209,6 +209,58 @@ jobs:
           set -euo pipefail
           test "$MISSING_VERSION_OUTCOME" = "failure"
 
+  test-install-pinned-binary:
+    name: test-install-pinned-binary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run install-pinned-binary local server tests
+        run: tests/install-pinned-binary.test.sh
+
+      - id: wrong-sha-raw
+        uses: ./actions/install-pinned-binary # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        continue-on-error: true
+        with:
+          name: actionlint-checksums
+          url: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_checksums.txt
+          sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+          archive-type: raw
+
+      - name: Verify raw wrong checksum fails without executable or output
+        env:
+          WRONG_SHA_RAW_OUTCOME: ${{ steps.wrong-sha-raw.outcome }}
+          WRONG_SHA_RAW_BIN_PATH: ${{ steps.wrong-sha-raw.outputs.binary-path }}
+        run: |
+          set -euo pipefail
+          test "$WRONG_SHA_RAW_OUTCOME" = "failure"
+          test -z "$WRONG_SHA_RAW_BIN_PATH"
+          test ! -x "$RUNNER_TEMP/actionlint-checksums"
+
+      - id: wrong-sha-tar
+        uses: ./actions/install-pinned-binary # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        continue-on-error: true
+        with:
+          name: actionlint
+          url: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+          archive-type: tar.gz
+
+      - name: Verify tar.gz wrong checksum fails without binary or output
+        env:
+          WRONG_SHA_TAR_OUTCOME: ${{ steps.wrong-sha-tar.outcome }}
+          WRONG_SHA_TAR_BIN_PATH: ${{ steps.wrong-sha-tar.outputs.binary-path }}
+        run: |
+          set -euo pipefail
+          test "$WRONG_SHA_TAR_OUTCOME" = "failure"
+          test -z "$WRONG_SHA_TAR_BIN_PATH"
+          test ! -e "$RUNNER_TEMP/actionlint"
+
   smoke-test-setup-uv:
     name: smoke-test-setup-uv (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}

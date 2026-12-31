@@ -80,7 +80,7 @@ Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_reque
 | --- | --- |
 | `actions/install-pinned-binary` | Downloads a release binary/tarball with `curl -fsSL --retry 3`, verifies `sha256sum`, and extracts/installs to `RUNNER_TEMP` |
 | `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version with a per-architecture checksum (Linux X64/ARM64) + optional `uv sync` (see [`setup-uv` inputs](#setup-uv-inputs)) |
-| `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` + `corepack enable` + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
+| `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` + `corepack enable` + pinned fallback pnpm (a `packageManager` field in `package.json` wins unchanged) + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
 
 ### `setup-uv` inputs
 

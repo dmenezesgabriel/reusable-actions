@@ -278,8 +278,8 @@ jobs:
     permissions:
       contents: read
     env:
-      OSV_SCANNER_VERSION: "2.7.0"
-      OSV_SCANNER_SHA256: "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b"
+      OSV_SCANNER_VERSION: "2.8.1"
+      OSV_SCANNER_SHA256: "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

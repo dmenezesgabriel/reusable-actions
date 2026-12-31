@@ -23,6 +23,20 @@ jobs:
       opengrep_configs: "yaml/github-actions/security"
       opengrep_paths: ".github"
 
+  test-security-repo:
+    name: test-security-repo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run security-repo tests
+        run: tests/security-repo.test.sh
+
   security-container:
     permissions:
       contents: read

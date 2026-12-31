@@ -205,3 +205,6 @@ jobs:
 
       - name: Run bump-ekit-ref tests
         run: tests/bump-ekit-ref.test.sh
+
+      - name: Run pin consistency tests
+        run: tests/pins.test.sh

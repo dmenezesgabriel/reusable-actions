@@ -33,8 +33,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.11.8"
-          checksum: "56dd1b66701ecb62fe896abb919444e4b83c5e8645cca953e6ddd496ff8a0feb"
+          version: "0.14.0"
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
           enable-cache: false
 
       - name: Audit spec-framework invariants
@@ -48,6 +48,7 @@ jobs:
           set -euo pipefail
           if [[ -z $EKIT_REF ]]; then
             pin=$(curl --fail --silent --show-error --proto '=https' \
+              --retry 3 --retry-all-errors \
               "https://raw.githubusercontent.com/${PIN_REPO}/${PIN_SHA}/ekit-ref.txt")
             read -r EKIT_REF _ <<< "$pin"
             [[ $EKIT_REF =~ ^[0-9a-f]{40}$ ]] \

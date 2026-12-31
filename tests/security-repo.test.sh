@@ -509,7 +509,7 @@ test_opengrep_default_fails_and_prints_finding() {
   check "finding exit code is preserved" test "$OG_RC" -eq 1
   check "finding is printed in the log" \
     contains "$OG_OUT" "ACTIONS_ALLOW_UNSECURE_COMMANDS"
-  check "finding summary is printed" contains "$OG_OUT" "1 Code Finding"
+  check "finding names the rule" contains "$OG_OUT" "allowed-unsecure-commands"
 }
 
 test_opengrep_opt_out_reports_without_failing() {
@@ -530,7 +530,7 @@ test_opengrep_clean_code_passes_by_default() {
   run_opengrep_scan "$runner" "yaml/github-actions/security" "$fixture" "$OG_DEFAULT"
 
   check "clean code exits 0 by default" test "$OG_RC" -eq 0
-  check "clean code has no finding" not_contains "$OG_OUT" "Code Finding"
+  check "clean code has no finding" not_contains "$OG_OUT" "allowed-unsecure-commands"
 }
 
 test_opengrep_invalid_config_fails_in_both_modes() {

@@ -173,6 +173,7 @@ GL_RC=0
 invoke_gitleaks() {
   local script=$1 repo=$2 runner=$3 event=$4 base=${5:-} head=${6:-}
   local rc=0
+  env RUNNER_TEMP="$runner" bash "$SCRATCH/gitleaks-parser.sh"
   GL_OUT=$(cd "$repo" && env \
     RUNNER_TEMP="$runner" \
     EVENT_NAME="$event" \
@@ -564,9 +565,17 @@ YAML
   done
 }
 
+extract_step "Write gitleaks report parser" "$SCRATCH/gitleaks-parser.sh"
 extract_step "Scan git history" "$SCRATCH/gitleaks-history.sh"
 extract_step "Scan checked-out tree" "$SCRATCH/gitleaks-tree.sh"
 extract_step "Scan sources" "$SCRATCH/opengrep-scan.sh"
+
+if [ "$(grep -c 'import json' "$WORKFLOW")" -ne 1 ]; then
+  echo "FAIL - gitleaks report parser is duplicated in ${WORKFLOW}"
+  FAILURES=$((FAILURES + 1))
+else
+  echo "ok   - gitleaks report parser is written once and shared by both scans"
+fi
 
 ensure_gitleaks
 ensure_opengrep

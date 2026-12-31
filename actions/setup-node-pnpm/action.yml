@@ -3,9 +3,9 @@ description: Install pinned Node.js, enable a pinned Corepack pnpm fallback, ins
 
 inputs:
   node-version:
-    description: Exact Node.js version (e.g. "24.18.0").
+    description: Exact Node.js version (e.g. "24.24.0").
     required: false
-    default: "24.18.0"
+    default: "24.24.0"
   pnpm-version:
     description: Fallback pnpm spec with Corepack integrity hash; a packageManager field in package.json takes precedence and wins unchanged.
     required: false

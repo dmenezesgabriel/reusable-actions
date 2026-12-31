@@ -6,58 +6,80 @@ permissions: {}
 jobs:
   diag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install grype
-        env:
-          GRYPE_VERSION: "0.121.1"
-          GRYPE_SHA256: "bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657"
+      - name: Install grype versions
         run: |
           set -euo pipefail
-          archive="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
-            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/${archive}"
-          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
-          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" grype
-      - name: Measure phases
+          for spec in "0.121.1 bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657" \
+                      "0.124.0 eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"; do
+            set -- $spec
+            archive="grype_${1}_linux_amd64.tar.gz"
+            curl -fsSL --retry 3 --retry-all-errors -o "${RUNNER_TEMP}/${archive}" \
+              "https://github.com/anchore/grype/releases/download/v${1}/${archive}"
+            echo "$2  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+            mkdir -p "${RUNNER_TEMP}/g${1}"
+            tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/g${1}" grype
+          done
+      - name: Compare versions and tamper
         run: |
           set -euo pipefail
-          G="${RUNNER_TEMP}/grype"
-          stamp() { while IFS= read -r line; do printf '%s %s\n' "$(date +%s.%N)" "$line"; done; }
-          echo "=== listing ==="
-          curl -fsSL -o "${RUNNER_TEMP}/latest.json" -w 'listing http=%{http_code} size=%{size_download} total=%{time_total}\n' https://grype.anchore.io/databases/v6/latest.json
-          cat "${RUNNER_TEMP}/latest.json"
-          echo "=== db update cold ==="
-          mkdir -p "${RUNNER_TEMP}/db1"
-          st=$(date +%s.%N)
-          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv db update 2>&1 | stamp
-          en=$(date +%s.%N)
-          echo "db update total: $(perl -e "printf '%.3f', $en-$st")s"
-          find "${RUNNER_TEMP}/db1" -maxdepth 3 -type f -printf '%s %p\n'
-          du -sb "${RUNNER_TEMP}/db1"
-          echo "=== db status ==="
-          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" db status
-          echo "=== build scratch image ==="
-          printf 'FROM scratch\nCOPY LICENSE /LICENSE\n' > "${RUNNER_TEMP}/Dockerfile"
-          docker build -q -f "${RUNNER_TEMP}/Dockerfile" --tag reusable-scan:local .
-          echo "=== scan warm (default update/app check) ==="
-          st=$(date +%s.%N)
-          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
-          en=$(date +%s.%N)
-          echo "warm scan total: $(perl -e "printf '%.3f', $en-$st")s"
-          echo "=== scan warm no app update ==="
-          st=$(date +%s.%N)
-          GRYPE_CHECK_FOR_APP_UPDATE=false GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
-          en=$(date +%s.%N)
-          echo "warm scan no-app-update total: $(perl -e "printf '%.3f', $en-$st")s"
-          echo "=== scan cold ==="
-          mkdir -p "${RUNNER_TEMP}/db2"
-          st=$(date +%s.%N)
-          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db2" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
-          en=$(date +%s.%N)
-          echo "cold scan total: $(perl -e "printf '%.3f', $en-$st")s"
+          OLD="${RUNNER_TEMP}/g0.121.1/grype"
+          NEW="${RUNNER_TEMP}/g0.124.0/grype"
+          DB="${RUNNER_TEMP}/db"
+          mkdir -p "$DB"
+          "$NEW" -q db update
+          echo "=== import.json ==="
+          cat "$DB/6/import.json" || true
+          echo "=== db files ==="
+          find "$DB" -maxdepth 2 -type f -printf '%s %p\n'
+          echo "=== tables ==="
+          python3 - "$DB/6/vulnerability.db" <<'PY'
+          import sqlite3, sys
+          con = sqlite3.connect(sys.argv[1])
+          for row in con.execute("select name, sql from sqlite_master where type='table'"):
+              print(row[0], str(row[1])[:300])
+          PY
+          echo "=== build vulnerable image ==="
+          printf 'FROM alpine:3.14.0@sha256:1775bebec23e1f3ce486989bfc9ff3c4e951690df84aa9f926497d82f2ffca9d\n' > "${RUNNER_TEMP}/Dockerfile"
+          docker build -q -f "${RUNNER_TEMP}/Dockerfile" --tag vuln:local .
+          for v in old new; do
+            if [[ $v == old ]]; then bin="$OLD"; else bin="$NEW"; fi
+            echo "=== $v scan table ==="
+            st=0
+            GRYPE_DB_CACHE_DIR="$DB" "$bin" "docker:vuln:local" --only-fixed --fail-on medium > "${RUNNER_TEMP}/${v}.out" 2>&1 || st=$?
+            echo "$v exit=$st"
+            head -40 "${RUNNER_TEMP}/${v}.out"
+            st=0
+            GRYPE_DB_CACHE_DIR="$DB" "$bin" "docker:vuln:local" --only-fixed --fail-on medium -o json > "${RUNNER_TEMP}/${v}.json" 2>"${RUNNER_TEMP}/${v}.err" || st=$?
+            echo "$v json exit=$st err=$(cat "${RUNNER_TEMP}/${v}.err")"
+          done
+          echo "=== diff findings ==="
+          python3 - "${RUNNER_TEMP}/old.json" "${RUNNER_TEMP}/new.json" <<'PY'
+          import json, sys
+          def ids(p):
+              d = json.load(open(p))
+              return {(m["vulnerability"]["id"], m["artifact"]["name"], m["artifact"]["version"]) for m in d.get("matches", [])}
+          a, b = ids(sys.argv[1]), ids(sys.argv[2])
+          print("old count", len(a), "new count", len(b))
+          print("lost", sorted(a - b))
+          print("gained", sorted(b - a))
+          print("CVE-2021-36159 old", any(x[0] == "CVE-2021-36159" for x in a), "new", any(x[0] == "CVE-2021-36159" for x in b))
+          PY
+          echo "=== corrupt db ==="
+          cp -a "$DB" "${RUNNER_TEMP}/db-corrupt"
+          printf 'garbage' | dd of="${RUNNER_TEMP}/db-corrupt/6/vulnerability.db" bs=1 seek=100 conv=notrunc status=none
+          st=0
+          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db-corrupt" "$NEW" "docker:vuln:local" --only-fixed --fail-on medium > "${RUNNER_TEMP}/corrupt.out" 2>&1 || st=$?
+          echo "corrupt exit=$st"
+          head -30 "${RUNNER_TEMP}/corrupt.out"
+          echo "=== stale age check (1s max age, no auto update) ==="
+          st=0
+          GRYPE_DB_AUTO_UPDATE=false GRYPE_DB_MAX_ALLOWED_BUILT_AGE=1s GRYPE_DB_CACHE_DIR="$DB" "$NEW" "docker:vuln:local" --only-fixed --fail-on medium > "${RUNNER_TEMP}/stale.out" 2>&1 || st=$?
+          echo "stale exit=$st"
+          head -30 "${RUNNER_TEMP}/stale.out"

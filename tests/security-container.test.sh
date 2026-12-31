@@ -155,10 +155,48 @@ FAKE
     "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0" "$WORKFLOW"
 }
 
+# Buildx layer cache is opt-in and can never be enabled for tag refs or
+# release events.
+test_build_mode_script() {
+  local script="$SCRATCH/build-mode.sh" temp="$SCRATCH/build-mode-runner"
+  extract_run "Choose build mode" "$script"
+  mkdir -p "$temp"
+  run_mode() {
+    : > "$temp/out"
+    BUILDX_CACHE=$1 REF_TYPE=$2 EVENT_NAME=$3 GITHUB_OUTPUT="$temp/out" bash "$script" >/dev/null
+    cat "$temp/out"
+  }
+  check "default buildx_cache=false uses plain docker build" \
+    test "$(run_mode false branch push)" = "buildx=false"
+  check "buildx_cache=true on a PR enables Buildx" \
+    test "$(run_mode true branch pull_request)" = "buildx=true"
+  check "buildx_cache=true on a branch enables Buildx" \
+    test "$(run_mode true branch workflow_dispatch)" = "buildx=true"
+  check "buildx_cache=true on a tag is forced off" \
+    test "$(run_mode true tag push)" = "buildx=false"
+  check "buildx_cache=true on a release event is forced off" \
+    test "$(run_mode true branch release)" = "buildx=false"
+  check "buildx_cache=true on a tag release is forced off" \
+    test "$(run_mode true tag release)" = "buildx=false"
+  check "buildx input defaults to false" awk \
+    '/^      buildx_cache:$/ { f = 1; next }
+     f && /^      [a-z_]+:$/ { f = 0 }
+     f && /^        default: false$/ { ok = 1 }
+     END { exit !ok }' "$WORKFLOW"
+  check "setup-buildx is pinned" grep -q \
+    "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1" "$WORKFLOW"
+  check "build-push is pinned" grep -q \
+    "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0" "$WORKFLOW"
+  check "build-push loads under the scan tag" grep -q "^          load: true$" "$WORKFLOW"
+  check "plain docker build runs when Buildx is off" grep -q \
+    "if: \${{ steps.build-mode.outputs.buildx != 'true' }}" "$WORKFLOW"
+}
+
 test_grype_runs_on_pull_requests
 test_scan_script
 test_install_script
 test_cache_key_script
+test_build_mode_script
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

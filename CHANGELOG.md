@@ -5,7 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **security-container:** an unguarded caller now runs the container scan on pull requests; to keep skipping it there, add
+* **security-container:** an unguarded caller now runs the container scan on pull requests; to keep skipping it there, add `if: ${{ github.event_name != 'pull_request' }}` to the caller job.
 * **security-repo:** opengrep findings now fail the security-repo job by default; set opengrep_error: false on the caller workflow to keep reporting findings without failing.
 * **setup-node-pnpm:** callers relying on the default Node version now get 24.24.0; pin node-version to 24.18.0 to keep the old default.
 * **setup-node-pnpm:** callers without a package.json packageManager field now get pnpm 12.30.1 instead of the latest release; set pnpm-version or packageManager to choose another version.

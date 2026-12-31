@@ -1,0 +1,10 @@
+name: proof-a fixture
+on: push
+jobs:
+  unsafe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: unsafe
+        env:
+          ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+        run: echo ok

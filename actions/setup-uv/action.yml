@@ -75,6 +75,9 @@ runs:
         version: ${{ inputs.uv-version }}
         checksum: ${{ steps.checksum.outputs.value }}
         enable-cache: ${{ inputs.enable-cache == 'true' }}
+        # setup-uv's cache key omits the uv version; scope it so moving between
+        # uv versions never restores a cache the new version cannot reuse.
+        cache-suffix: uv-${{ inputs.uv-version }}
         python-version: ${{ inputs.python-version }}
 
     - name: Sync dependencies

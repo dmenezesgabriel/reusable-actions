@@ -23,6 +23,10 @@ on:
         description: Minimum severity threshold for fixed CVEs to fail the job.
         type: string
         default: "medium"
+      buildx_cache:
+        description: Use GitHub Actions Buildx layer cache (forced off on tag refs and release events).
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -88,7 +92,39 @@ jobs:
           path: ~/.cache/grype/db
           key: ${{ steps.db-key.outputs.key }}
 
+      - name: Choose build mode
+        id: build-mode
+        env:
+          BUILDX_CACHE: ${{ inputs.buildx_cache }}
+          REF_TYPE: ${{ github.ref_type }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          buildx=false
+          if [ "$BUILDX_CACHE" = "true" ] && [ "$REF_TYPE" != "tag" ] && [ "$EVENT_NAME" != "release" ]; then
+            buildx=true
+          fi
+          echo "buildx=${buildx}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        if: ${{ steps.build-mode.outputs.buildx == 'true' }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build target image with Buildx cache
+        if: ${{ steps.build-mode.outputs.buildx == 'true' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          target: ${{ inputs.target }}
+          tags: ${{ inputs.image_tag }}
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Build target image
+        if: ${{ steps.build-mode.outputs.buildx != 'true' }}
         env:
           DOCKERFILE: ${{ inputs.dockerfile }}
           CONTEXT: ${{ inputs.context }}

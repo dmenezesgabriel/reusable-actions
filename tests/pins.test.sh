@@ -115,11 +115,13 @@ check_pins() {
   local doc="$root/.github/workflows/doc-framework.yml"
   local sec="$root/.github/workflows/security-repo.yml"
   local ci="$root/.github/workflows/ci.yml"
+  local readme="$root/README.md"
   local av sv dv ac sc dc
   local tools=(actionlint osv-scanner)
   local prefixes=(ACTIONLINT OSV_SCANNER)
   local steps=("Install pinned actionlint" "Install pinned osv-scanner")
   local i tool prefix step sec_version sec_checksum sec_url ci_url ci_checksum ci_version
+  local readme_zizmor sec_zizmor
 
   av=$(action_version "$action")
   ac=$(action_x64_checksum "$av" "$action")
@@ -181,6 +183,17 @@ check_pins() {
       failures=$((failures + 1))
     fi
   done
+
+  readme_zizmor=$(sed -nE 's/.*uvx --from zizmor==([^ ]+).*/\1/p' "$readme" | head -n 1)
+  sec_zizmor=$(security_workflow_env "$sec" ZIZMOR_VERSION)
+  if [[ -z $readme_zizmor || -z $sec_zizmor ]]; then
+    echo "FAIL - README.md or security-repo.yml: could not read zizmor version" >&2
+    failures=$((failures + 1))
+  fi
+  if [[ $readme_zizmor != "$sec_zizmor" ]]; then
+    echo "FAIL - README.md: zizmor version '$readme_zizmor' != security-repo.yml '$sec_zizmor'" >&2
+    failures=$((failures + 1))
+  fi
   [[ $failures -eq 0 ]]
 }
 
@@ -192,6 +205,7 @@ copy_root() {
   cp "$REPO_ROOT/.github/workflows/doc-framework.yml" "$dest/.github/workflows/doc-framework.yml"
   cp "$REPO_ROOT/.github/workflows/security-repo.yml" "$dest/.github/workflows/security-repo.yml"
   cp "$REPO_ROOT/.github/workflows/ci.yml" "$dest/.github/workflows/ci.yml"
+  cp "$REPO_ROOT/README.md" "$dest/README.md"
 }
 
 expect_pin_failure() {
@@ -283,6 +297,13 @@ sed -i 's/OSV_SCANNER_SHA256: ".*"/OSV_SCANNER_SHA256: "000000000000000000000000
 expect_pin_failure "$SCRATCH/osv-checksum-drift" \
   "FAIL - ci.yml: osv-scanner checksum '" \
   "osv-scanner checksum drift"
+
+copy_root "$SCRATCH/readme-zizmor-drift"
+sed -i -E 's/uvx --from zizmor==[^ ]+/uvx --from zizmor==0.0.0-drift/' \
+  "$SCRATCH/readme-zizmor-drift/README.md"
+expect_pin_failure "$SCRATCH/readme-zizmor-drift" \
+  "FAIL - README.md: zizmor version '0.0.0-drift' != security-repo.yml '" \
+  "README zizmor version drift"
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

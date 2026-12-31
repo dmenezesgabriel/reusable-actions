@@ -134,8 +134,8 @@ Run the same checks locally before pushing:
 
 ```bash
 actionlint                                                 # GitHub Actions syntax & type checks
-uvx --from zizmor==1.31.1 zizmor --persona pedantic --offline .github/ actions/  # Supply-chain & template-injection audit
+uvx --from zizmor==1.33.1 zizmor --persona pedantic --offline .github/ actions/  # Supply-chain & template-injection audit
 ekit drift . --rev HEAD --min-severity error --summary     # Spec-framework doc invariant check
 gh act -j smoke-test-actions                               # Local Docker smoke test of composite actions
-bash -c 'set -e; for t in tests/*.test.sh; do "$t"; done'  # All offline tests
+bash -c 'set -e; for t in tests/*.test.sh; do "$t"; done'  # All test scripts (one downloads the pinned scanners)
 ```

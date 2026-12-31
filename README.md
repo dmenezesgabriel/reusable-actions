@@ -1,21 +1,29 @@
 # reusable-actions
 
-Centralized, hardened, SHA-pinned GitHub Actions reusable workflows and composite actions. All checks run 100% open source in GitHub Actions with zero third-party SaaS portals.
+Reusable GitHub Actions workflows and composite actions. External actions are pinned to full commit SHAs, and checks run in GitHub Actions.
 
 ## Security & Supply-Chain Contract
 
-Every workflow and composite action in this repository enforces these invariants (verified on every PR by `actionlint`, `zizmor --persona pedantic`, `CodeQL`, and `OpenSSF Scorecard`):
+Every workflow and composite action in this repository enforces these invariants. `actionlint` and `zizmor --persona pedantic` run on every pull request, push to `main`, and manual run through `ci.yml`. `CodeQL` runs on pull requests to `main`, pushes to `main`, and a weekly schedule. `OpenSSF Scorecard` runs on pushes to `main`, branch protection rule changes, and a weekly schedule; it has no `pull_request` trigger.
 
-- **Default-deny permissions (OWASP CI/CD-SEC-2):** Top-level `permissions: {}` on every workflow; each job declares only the minimal scopes it needs (with inline comments explaining every `write` scope).
-- **Immutable SHA pinning (OWASP CI/CD-SEC-8):** Every `uses:` reference is pinned to a full 40-character commit SHA with its `# vX.Y.Z` tag comment. Every downloaded binary uses `curl -fsSL --retry 3` and is verified against a pinned SHA-256 checksum (`sha256sum -c -`).
-- **Explicit LTS runners:** Every job pins `runs-on: ubuntu-24.04` (or `ubuntu-24.04-arm` for the `setup-uv` architecture smoke test; never floating `ubuntu-latest`) so upstream GitHub runner image rollouts cannot break CI without an explicit PR.
-- **Credential & runaway-job hygiene:** Every `actions/checkout` sets `persist-credentials: false`; every job declares `timeout-minutes:`; dynamic `inputs.*` and `github.event.*` values pass through `env:`, never interpolated directly into `run:` scripts.
+- **Default-deny permissions (OWASP CI/CD-SEC-2):** Top-level `permissions: {}` on every workflow; each job declares only the minimal scopes it needs, with inline comments explaining every `write` scope.
+- **Immutable SHA pinning (OWASP CI/CD-SEC-8):** Every external `uses:` reference is pinned to a full 40-character commit SHA with its `# vX.Y.Z` tag comment. Direct binary downloads use `curl -fsSL --retry 3 --retry-all-errors` and are verified against a pinned SHA-256 checksum (`sha256sum -c -`).
+- **Explicit LTS runners:** Every job that runs on a runner uses `ubuntu-24.04` (plus `ubuntu-24.04-arm` for the `setup-uv` architecture smoke test); no workflow uses floating `ubuntu-latest`.
+- **Credential & runaway-job hygiene:** Every `actions/checkout` sets `persist-credentials: false`; every job that runs steps declares `timeout-minutes:`; dynamic `inputs.*` and `github.event.*` values pass through `env:`, never interpolated directly into `run:` scripts.
 - **Self-contained reusable workflows:** Reusable workflows under `.github/workflows/` never call `./actions/...`, avoiding cross-repo local-path resolution errors for external callers.
 - **Dependency cooldowns (OWASP CI/CD-SEC-3):** `.github/dependabot.yml` enforces a 7-day `cooldown` on updates.
 
 ## Quick Start (Consuming a Reusable Workflow)
 
-Pin every caller to a full 40-character release commit SHA (current release: `v0.1.2` = `e7848639730b48aae6d1cd2eb0b642aa8a2eee95`) and add `.github/dependabot.yml` (`package-ecosystem: "github-actions"`, `cooldown: { default-days: 7 }`) so Dependabot updates pins automatically.
+Pin every caller to the full 40-character commit SHA of a release and add `.github/dependabot.yml` (`package-ecosystem: "github-actions"`, `cooldown: { default-days: 7 }`) so Dependabot updates pins automatically. The latest release is listed on the [releases page](https://github.com/dmenezesgabriel/reusable-actions/releases/latest).
+
+Print the commit SHA of the latest release tag with:
+
+```bash
+gh api repos/dmenezesgabriel/reusable-actions/releases/latest --jq .tag_name | xargs -I{} gh api repos/dmenezesgabriel/reusable-actions/commits/{} --jq .sha
+```
+
+The `commits/<tag>` endpoint peels annotated tags and returns a commit SHA. Put that SHA in place of `<release-commit-sha>` and use the tag in the `# vX.Y.Z` comment.
 
 ### Security Scanning (`.github/workflows/security.yml`)
 
@@ -41,9 +49,9 @@ jobs:
   security:
     permissions:
       contents: read
-    uses: dmenezesgabriel/reusable-actions/.github/workflows/security-repo.yml@e7848639730b48aae6d1cd2eb0b642aa8a2eee95 # v0.1.2
+    uses: dmenezesgabriel/reusable-actions/.github/workflows/security-repo.yml@<release-commit-sha> # vX.Y.Z
     with:
-      osv_lockfiles: "uv.lock" # or "package-lock.json", comma-separated
+      osv_lockfiles: "uv.lock" # whitespace-separated paths; requirements.txt:<path> for other requirements files
 ```
 
 ### Spec Framework Drift & Conventional Commits (inside `.github/workflows/ci.yml`)
@@ -52,24 +60,24 @@ jobs:
   spec-framework:
     permissions:
       contents: read
-    uses: dmenezesgabriel/reusable-actions/.github/workflows/spec-framework.yml@e7848639730b48aae6d1cd2eb0b642aa8a2eee95 # v0.1.2
+    uses: dmenezesgabriel/reusable-actions/.github/workflows/spec-framework.yml@<release-commit-sha> # vX.Y.Z
 
   conventional-commits:
     if: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
-    uses: dmenezesgabriel/reusable-actions/.github/workflows/conventional-commits.yml@e7848639730b48aae6d1cd2eb0b642aa8a2eee95 # v0.1.2
+    uses: dmenezesgabriel/reusable-actions/.github/workflows/conventional-commits.yml@<release-commit-sha> # vX.Y.Z
 ```
 
 ## Reusable Workflows (`workflow_call`)
 
 | Workflow | Purpose | Key Inputs |
 | --- | --- | --- |
-| `security-repo.yml` | Hardened repo scanners: `gitleaks`, `actionlint`, `zizmor --persona pedantic`, `dependency-review`, optional `osv-scanner` & `opengrep` | `run_gitleaks`, `run_actionlint`, `run_zizmor`, `run_dependency_review`, `osv_lockfiles`, `opengrep_configs`, `opengrep_paths`, `opengrep_error` (default `true`; `false` reports findings without failing) |
-| `security-container.yml` | Pinned `grype` CVE scan for Docker images | `dockerfile`, `context`, `target`, `image_tag`, `fail_on`, `db_cache` (default `true`; uses about 611 MiB of the repository cache quota per DB version, `false` downloads the DB on every run), `buildx_cache` (default `false`; ignored on tags and releases) |
+| `security-repo.yml` | Hardened repo scanners: `gitleaks`, `actionlint`, `zizmor --persona pedantic`, `dependency-review`, optional `osv-scanner` & `opengrep` | `run_gitleaks`, `run_actionlint`, `run_zizmor`, `zizmor_paths`, `run_dependency_review`, `osv_lockfiles`, `opengrep_configs`, `opengrep_paths`, `opengrep_error` (default `true`; `false` reports findings without failing) |
+| `security-container.yml` | Pinned `grype` CVE scan for Docker images (exposes `outputs.db_cache_key`) | `dockerfile`, `context`, `target`, `image_tag`, `fail_on`, `db_cache` (default `true`; uses about 611 MiB of the repository cache quota per DB version, `false` downloads the DB on every run), `buildx_cache` (default `false`; ignored on tags and releases) |
 | `pages-deploy.yml` | Hardened GitHub Pages deploy from an uploaded `github-pages` artifact (exposes `outputs.page_url`; deploys serialize per repository) | `environment` |
-| `release-tag.yml` | Fork-safe `merge_commit_sha` annotated tagger for `release/*` PRs via GitHub App token | `app_client_id`, `tag_script`, `require_credentials` (secret: `app_private_key`) |
-| `conventional-commits.yml` | PR commit-subject & PR-title Conventional Commits enforcement | `check_pr_title`, `check_commits` |
+| `release-tag.yml` | Fork-safe `merge_commit_sha` annotated tagger for `release/*` PRs via GitHub App token | `app_client_id`, `tag_script`, `require_credentials` (default `true`; secret: `app_private_key`) |
+| `conventional-commits.yml` | PR commit-subject & PR-title Conventional Commits enforcement | `check_pr_title`, `check_commits`, `allowed_types` |
 | `spec-framework.yml` | Runs `engineering-kit` (`ekit drift`) against `HEAD` (`doc-framework.yml` kept as deprecated alias until `v1.0.0`) | `min_severity`, `ekit_ref` (default empty: the full commit SHA in [`ekit-ref.txt`](ekit-ref.txt) at the version you call, bumped to the latest `engineering-kit` release by `bump-ekit-ref.yml`; never a moving branch) |
 
 Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_request` CI does not start automatically and `workflow_dispatch` runs do not satisfy the PR's required checks. Close and reopen the PR (as with `release-please` PRs) to run required CI before merging.
@@ -80,7 +88,7 @@ Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_reque
 | --- | --- |
 | `actions/install-pinned-binary` | Downloads a release binary/tarball with `curl -fsSL --retry 3 --retry-all-errors`, verifies `sha256sum`, and extracts/installs to `RUNNER_TEMP` |
 | `actions/setup-uv` | SHA-pinned `astral-sh/setup-uv` + pinned `uv` version with a per-architecture checksum (Linux X64/ARM64) + optional `uv sync` (see [`setup-uv` inputs](#setup-uv-inputs)) |
-| `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` + `corepack enable` + pinned fallback pnpm (a `packageManager` field in `package.json` wins unchanged) + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
+| `actions/setup-node-pnpm` | SHA-pinned `actions/setup-node` (default Node `24.24.0`) + `corepack enable` + pinned fallback pnpm `12.30.1` (a `packageManager` field in `package.json` wins unchanged) + `pnpm install --frozen-lockfile` + optional Playwright Chromium |
 
 ### `setup-uv` inputs
 
@@ -94,12 +102,23 @@ Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_reque
 | `sync-args` | `--locked` | Whitespace-separated `uv sync` arguments. **Replaces** the default (`--locked` and `--frozen` conflict). Passed via `env`, split into a bash array, never interpolated into the script; no shell quoting. |
 
 ```yaml
-- uses: dmenezesgabriel/reusable-actions/actions/setup-uv@<full-sha> # vX.Y.Z
+- uses: dmenezesgabriel/reusable-actions/actions/setup-uv@<release-commit-sha> # vX.Y.Z
   with:
     python-version: "3.12"
     enable-cache: "true" # build/test jobs only
     sync-args: --all-packages --dev --frozen --extra transformers --extra evaluation
 ```
+
+## Upgrading to v0.3.0
+
+Job names, and so required check names, are unchanged.
+
+- `security-repo.yml`: `opengrep_error` defaults to `true`; pass `opengrep_error: false` to report findings without failing.
+- `release-tag.yml`: `require_credentials` defaults to `true`; pass `require_credentials: false` to warn and skip when App credentials are missing. A merged `release/*` PR that yields no tag fails the job.
+- `security-container.yml`: the `grype` scan now runs on pull requests; add `if: ${{ github.event_name != 'pull_request' }}` to the caller job to skip it there.
+- `security-container.yml`: the grype DB cache uses about 611 MiB of the repository's 10 GB cache quota per DB version; set `db_cache: false` to turn it off.
+- `setup-uv`: installs uv `0.14.0` by default; set `uv-version: "0.11.8"` to keep the old default.
+- `setup-node-pnpm`: defaults to Node `24.24.0` and pnpm `12.30.1`; set `node-version: "24.18.0"` to keep the old Node default, or set `pnpm-version` or `packageManager` for another pnpm version.
 
 ## What Stays Local in Consuming Repos
 
@@ -115,8 +134,8 @@ Run the same checks locally before pushing:
 
 ```bash
 actionlint                                                 # GitHub Actions syntax & type checks
-uvx zizmor --persona pedantic --offline .github/ actions/  # Supply-chain & template-injection audit
+uvx --from zizmor==1.31.1 zizmor --persona pedantic --offline .github/ actions/  # Supply-chain & template-injection audit
 ekit drift . --rev HEAD --min-severity error --summary     # Spec-framework doc invariant check
 gh act -j smoke-test-actions                               # Local Docker smoke test of composite actions
-tests/bump-ekit-ref.test.sh                                # Offline tests for the ekit_ref bump script
+bash -c 'set -e; for t in tests/*.test.sh; do "$t"; done'  # All offline tests
 ```

@@ -116,7 +116,7 @@ jobs:
       - name: Verify Node and pnpm installation
         run: |
           set -euo pipefail
-          node --version
+          test "$(node --version)" = "v24.24.0"
           test "$(pnpm --version)" = "12.30.1"
           test ! -e package.json
 

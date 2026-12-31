@@ -19,6 +19,13 @@ jobs:
     name: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Repository-scoped group: a called job sharing its caller's workflow-level
+    # group deadlocks and is cancelled. Callers use `pages`, `github-pages`, or
+    # `<workflow>-<ref>...`, so this never collides with them.
+    # Known limit: a newer pending run replaces an older pending run.
+    concurrency:
+      group: github-pages-${{ github.repository }}
+      cancel-in-progress: false
     permissions:
       pages: write # publish the uploaded Pages artifact
       id-token: write # OIDC token required by actions/deploy-pages

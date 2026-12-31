@@ -153,6 +153,8 @@ FAKE
     "if: \${{ steps.db-key.outputs.key != '' }}" "$WORKFLOW"
   check "cache uses pinned actions/cache v6.1.0" grep -q \
     "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0" "$WORKFLOW"
+  check "workflow exposes the DB cache key to CI" grep -qF \
+    "db_cache_key: \${{ steps.db-key.outputs.key }}" "$WORKFLOW"
 }
 
 # Buildx layer cache is opt-in and can never be enabled for tag refs or
@@ -192,11 +194,42 @@ test_build_mode_script() {
     "if: \${{ steps.build-mode.outputs.buildx != 'true' }}" "$WORKFLOW"
 }
 
+# Live negative control: builds the pinned vulnerable fixture and runs the
+# workflow's real scan script against it. Enabled only when the CI job sets
+# RUN_LIVE_NEGATIVE_CONTROL=1.
+test_live_negative_control() {
+  local install="$SCRATCH/live-install.sh" scan="$SCRATCH/live-scan.sh"
+  local tag="security-container-negative:local" version sha out status=0
+  extract_run "Install pinned grype" "$install"
+  extract_run "Scan image for fixed CVEs" "$scan"
+  version=$(awk '/^      GRYPE_VERSION:/ { gsub(/"/, "", $2); print $2 }' "$WORKFLOW")
+  sha=$(awk '/^      GRYPE_SHA256:/ { gsub(/"/, "", $2); print $2 }' "$WORKFLOW")
+  : "${RUNNER_TEMP:?RUN_LIVE_NEGATIVE_CONTROL needs RUNNER_TEMP}"
+  RUNNER_TEMP="$RUNNER_TEMP" GRYPE_VERSION="$version" GRYPE_SHA256="$sha" \
+    bash "$install" > /dev/null
+  docker build -q -f "$REPO_ROOT/tests/fixtures/vulnerable.Dockerfile" \
+    --tag "$tag" "$REPO_ROOT/tests/fixtures" > /dev/null
+  out=$(RUNNER_TEMP="$RUNNER_TEMP" IMAGE_TAG="$tag" FAIL_ON=medium \
+    bash "$scan" 2>&1) || status=$?
+  check "negative control exits 2" test "$status" -eq 2
+  check "negative control reports CVE-2021-36159" contains "$out" "CVE-2021-36159"
+}
+
+test_vulnerable_fixture_is_pinned() {
+  check "vulnerable fixture pins its base digest" grep -Eq \
+    '^FROM alpine:3\.14\.0@sha256:[0-9a-f]{64}$' \
+    "$REPO_ROOT/tests/fixtures/vulnerable.Dockerfile"
+}
+
 test_grype_runs_on_pull_requests
 test_scan_script
 test_install_script
 test_cache_key_script
 test_build_mode_script
+test_vulnerable_fixture_is_pinned
+if [[ ${RUN_LIVE_NEGATIVE_CONTROL:-0} == 1 ]]; then
+  test_live_negative_control
+fi
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

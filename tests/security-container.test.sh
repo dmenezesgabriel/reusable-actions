@@ -104,9 +104,61 @@ FAKE
   check "install names the checksum failure" contains "$out" "FAILED"
 }
 
+hex64() {
+  local out="" _i
+  for _i in {1..64}; do out+=$1; done
+  printf '%s' "$out"
+}
+
+# Cache key tracks OS, pinned grype and the current DB checksum; an unreachable
+# or malformed listing falls back to no cache key instead of a stale one.
+test_cache_key_script() {
+  local script="$SCRATCH/db-key.sh" temp="$SCRATCH/db-key-runner"
+  extract_run "Resolve vulnerability DB cache key" "$script"
+  mkdir -p "$temp/bin"
+  cat > "$temp/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+if [[ ${FAKE_CURL_FAIL:-0} -eq 1 ]]; then exit 22; fi
+out=""
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == -o ]]; then out=$2; shift 2; continue; fi
+  shift
+done
+printf '%s' "$FAKE_BODY" > "$out"
+FAKE
+  chmod +x "$temp/bin/curl"
+  run_key() {
+    : > "$temp/out"
+    FAKE_BODY=$1 FAKE_CURL_FAIL=${2:-0} RUNNER_OS=Linux GRYPE_VERSION=0.124.0 \
+      DB_LISTING_URL=https://example.invalid/latest.json \
+      GITHUB_OUTPUT="$temp/out" PATH="$temp/bin:$PATH" bash "$script" 2>&1
+  }
+  local out a b
+  a=$(hex64 a) b=$(hex64 b)
+  out=$(run_key "{\"checksum\":\"sha256:${a}\"}")
+  check "cache key names OS, grype and DB checksum" contains "$out" \
+    "grype-db-Linux-0.124.0-${a}"
+  check "cache key is written to GITHUB_OUTPUT" grep -qx "key=grype-db-Linux-0.124.0-${a}" "$temp/out"
+  out=$(run_key "{\"checksum\":\"sha256:${b}\"}")
+  check "a new DB checksum changes the key" contains "$out" \
+    "grype-db-Linux-0.124.0-${b}"
+  out=$(run_key '{"checksum":"sha256:dead"}')
+  check "malformed checksum falls back to no cache" grep -qx "key=" "$temp/out"
+  check "malformed checksum is reported" contains "$out" "No valid DB checksum"
+  out=$(run_key "" 1)
+  check "unreachable listing falls back to no cache" grep -qx "key=" "$temp/out"
+  check "unreachable listing is reported" contains "$out" "Could not fetch"
+  check "cache has no restore-keys" fails grep -q "restore-keys" "$WORKFLOW"
+  check "cache restore is skipped when key is empty" grep -q \
+    "if: \${{ steps.db-key.outputs.key != '' }}" "$WORKFLOW"
+  check "cache uses pinned actions/cache v6.1.0" grep -q \
+    "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0" "$WORKFLOW"
+}
+
 test_grype_runs_on_pull_requests
 test_scan_script
 test_install_script
+test_cache_key_script
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

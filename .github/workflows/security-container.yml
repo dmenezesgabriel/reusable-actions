@@ -27,6 +27,10 @@ on:
         description: Minimum severity threshold for fixed CVEs to fail the job.
         type: string
         default: "medium"
+      db_cache:
+        description: Cache the grype vulnerability DB (about 611 MiB of the repository cache quota per DB version). Set false to download it on every run.
+        type: boolean
+        default: true
       buildx_cache:
         description: Use GitHub Actions Buildx layer cache (forced off on tag refs and release events).
         type: boolean
@@ -62,6 +66,7 @@ jobs:
 
       - name: Resolve vulnerability DB cache key
         id: db-key
+        if: ${{ inputs.db_cache }}
         env:
           RUNNER_OS: ${{ runner.os }}
           DB_LISTING_URL: "https://grype.anchore.io/databases/v6/latest.json"

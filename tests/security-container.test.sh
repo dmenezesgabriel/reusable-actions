@@ -151,6 +151,15 @@ FAKE
   check "cache has no restore-keys" fails grep -q "restore-keys" "$WORKFLOW"
   check "cache restore is skipped when key is empty" grep -q \
     "if: \${{ steps.db-key.outputs.key != '' }}" "$WORKFLOW"
+  check "db_cache input defaults to true" awk \
+    '/^      db_cache:$/ { f = 1; next }
+     f && /^      [a-z_]+:$/ { f = 0 }
+     f && /^        default: true$/ { ok = 1 }
+     END { exit !ok }' "$WORKFLOW"
+  # shellcheck disable=SC2016 # the awk program matches a literal ${{ }} expression
+  check "db_cache=false skips the key step, which skips the cache" awk \
+    '$0 == "        id: db-key" { getline; ok = ($0 == "        if: ${{ inputs.db_cache }}") }
+     END { exit !ok }' "$WORKFLOW"
   check "cache uses pinned actions/cache v6.1.0" grep -q \
     "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0" "$WORKFLOW"
   check "workflow exposes the DB cache key to CI" grep -qF \

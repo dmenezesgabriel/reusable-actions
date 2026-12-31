@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.3.0](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.3...v0.3.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **security-container:** an unguarded caller now runs the container scan on pull requests; to keep skipping it there, add
+* **security-repo:** opengrep findings now fail the security-repo job by default; set opengrep_error: false on the caller workflow to keep reporting findings without failing.
+* **setup-node-pnpm:** callers relying on the default Node version now get 24.24.0; pin node-version to 24.18.0 to keep the old default.
+* **setup-node-pnpm:** callers without a package.json packageManager field now get pnpm 12.30.1 instead of the latest release; set pnpm-version or packageManager to choose another version.
+* **setup-uv:** setup-uv now installs uv 0.14.0 by default. Callers that need uv 0.11.8 must set uv-version: "0.11.8" explicitly.
+* **release-tag:** callers that lack App credentials now fail unless they pass require_credentials: false; merged release/* PRs with no release tag and existing tags on another commit now fail the job instead of skipping or succeeding.
+
+### Features
+
+* **security-container:** add opt-in Buildx layer cache ([e15ccf1](https://github.com/dmenezesgabriel/reusable-actions/commit/e15ccf1bf19bd273cf40d7ee54a4a61a9bd4aaf3))
+* **security-container:** let callers turn off the DB cache ([7190e98](https://github.com/dmenezesgabriel/reusable-actions/commit/7190e98114293c8612f92ee91e833ec933a82465))
+* **security-container:** run the grype scan on pull requests ([ca38bcb](https://github.com/dmenezesgabriel/reusable-actions/commit/ca38bcbb030824f6e568614eed89982c640612f2))
+* **security-repo:** fail on opengrep findings by default ([5f5f636](https://github.com/dmenezesgabriel/reusable-actions/commit/5f5f636febf9c61e3f48f3715f1555bf4752ff2b))
+* **setup-uv:** default uv-version to 0.14.0 ([dfabfad](https://github.com/dmenezesgabriel/reusable-actions/commit/dfabfaddc67bec686c83b604a3ef54a39b72624b))
+
+
+### Bug Fixes
+
+* **install-pinned-binary:** retry all curl errors and test failure paths ([6574bf3](https://github.com/dmenezesgabriel/reusable-actions/commit/6574bf32e14a0c2cd866ebefa7b13bb42143b049))
+* **pages-deploy:** serialize Pages deploys per repository ([e843992](https://github.com/dmenezesgabriel/reusable-actions/commit/e8439920556fd7ff6425cbf74628dcf0ab8cd61c))
+* **release-tag:** normalize release subjects and fail on missed tags ([925b7aa](https://github.com/dmenezesgabriel/reusable-actions/commit/925b7aaef7494867121dc6f76ae858aa41e56696))
+* **security-repo:** retry all curl errors on binary downloads ([f1e429c](https://github.com/dmenezesgabriel/reusable-actions/commit/f1e429c58afe31abb4a31748490a201ce647bdbc))
+* **security-repo:** scope gitleaks PR scans to the PR commit range ([d86e7eb](https://github.com/dmenezesgabriel/reusable-actions/commit/d86e7eb42afd9e1a2fa68deab6c20b87746049b0))
+* **setup-node-pnpm:** default to Node.js 24.24.0 ([8a635b6](https://github.com/dmenezesgabriel/reusable-actions/commit/8a635b6c7d7576b2efe9c4d87ce485ac78490f49))
+* **setup-node-pnpm:** pin fallback pnpm 12.30.1 via Corepack hash ([3b0bc81](https://github.com/dmenezesgabriel/reusable-actions/commit/3b0bc81b4d1a32234bc179a008f4b4acdbd335d6))
+* **setup-uv:** scope the uv cache key by uv version ([8e30913](https://github.com/dmenezesgabriel/reusable-actions/commit/8e30913a9496ee5c01fdc21f3f2de7f498d22d33))
+
+
+### Performance Improvements
+
+* **security-container:** cache the current grype vulnerability DB ([cc34842](https://github.com/dmenezesgabriel/reusable-actions/commit/cc348427f9e381b7431bd3adfa34ce16707475e9))
+
 ## [0.2.3](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.2...v0.2.3) (2026-12-24)
 
 

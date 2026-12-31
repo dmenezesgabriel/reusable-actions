@@ -65,7 +65,7 @@ jobs:
 
 | Workflow | Purpose | Key Inputs |
 | --- | --- | --- |
-| `security-repo.yml` | Hardened repo scanners: `gitleaks`, `actionlint`, `zizmor --persona pedantic`, `dependency-review`, optional `osv-scanner` & `opengrep` | `run_gitleaks`, `run_actionlint`, `run_zizmor`, `run_dependency_review`, `osv_lockfiles`, `opengrep_configs`, `opengrep_paths` |
+| `security-repo.yml` | Hardened repo scanners: `gitleaks`, `actionlint`, `zizmor --persona pedantic`, `dependency-review`, optional `osv-scanner` & `opengrep` | `run_gitleaks`, `run_actionlint`, `run_zizmor`, `run_dependency_review`, `osv_lockfiles`, `opengrep_configs`, `opengrep_paths`, `opengrep_error` (default `true`; `false` reports findings without failing) |
 | `security-container.yml` | Pinned `grype` CVE scan for Docker images | `dockerfile`, `context`, `target`, `image_tag`, `fail_on` |
 | `pages-deploy.yml` | Hardened GitHub Pages deploy from an uploaded `github-pages` artifact (exposes `outputs.page_url`; deploys serialize per repository) | `environment` |
 | `release-tag.yml` | Fork-safe `merge_commit_sha` annotated tagger for `release/*` PRs via GitHub App token | `app_client_id`, `tag_script`, `require_credentials` (secret: `app_private_key`) |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Behaviour tests for the gitleaks job in .github/workflows/security-repo.yml.
-# The real `run:` bodies are extracted from
+# Behaviour tests for the gitleaks and opengrep jobs in
+# .github/workflows/security-repo.yml. The real `run:` bodies are extracted from
 # the workflow and executed against temporary git repositories and fixtures
 # with the pinned binaries, so nothing is a copy of the shipped script.
 # Run: tests/security-repo.test.sh
@@ -35,6 +35,21 @@ workflow_env_value() {
   value=$(sed -nE "s/^[[:space:]]+${key}: \"([^\"]+)\".*/\1/p" "$WORKFLOW" | head -n 1)
   if [ -z "$value" ]; then
     echo "missing env pin ${key} in ${WORKFLOW}" >&2
+    exit 2
+  fi
+  printf '%s\n' "$value"
+}
+
+workflow_input_default() {
+  local name=$1 value
+  value=$(awk -v want="$name" '
+    /^    inputs:/ { in_inputs = 1; next }
+    in_inputs && /^    [^ ]/ { in_inputs = 0 }
+    in_inputs && $0 ~ "^      " want ":" { found = 1; next }
+    found && /^        default: / { sub(/^        default: /, ""); print; exit }
+  ' "$WORKFLOW")
+  if [ -z "$value" ]; then
+    echo "missing input default for ${name} in ${WORKFLOW}" >&2
     exit 2
   fi
   printf '%s\n' "$value"
@@ -84,6 +99,44 @@ ensure_gitleaks() {
     exit 2
   fi
   GITLEAKS_BIN="$dest"
+}
+
+ensure_opengrep() {
+  local version sha dest archive
+  version=$(workflow_env_value OPENGREP_VERSION)
+  sha=$(workflow_env_value OPENGREP_SHA256)
+  dest="$CACHE_DIR/opengrep-${version}"
+  if [ ! -x "$dest" ]; then
+    archive="$CACHE_DIR/opengrep_${version}_download"
+    curl -fsSL --retry 3 -o "$archive" \
+      "https://github.com/opengrep/opengrep/releases/download/v${version}/opengrep_manylinux_x86"
+    echo "${sha}  ${archive}" | sha256sum -c - >&2
+    mv "$archive" "$dest"
+    chmod +x "$dest"
+  fi
+  if [[ $("$dest" --version 2>&1) != *"$version"* ]]; then
+    echo "cached opengrep at ${dest} does not report version ${version}" >&2
+    exit 2
+  fi
+  OPENGREP_BIN="$dest"
+}
+
+ensure_rules() {
+  local sha dest
+  sha=$(workflow_env_value OPENGREP_RULES_SHA)
+  dest="$CACHE_DIR/opengrep-rules-${sha}"
+  if [ ! -d "$dest/.git" ]; then
+    rm -rf "$dest"
+    git init --quiet "$dest"
+    git -C "$dest" fetch --quiet --depth 1 \
+      https://github.com/opengrep/opengrep-rules.git "$sha"
+    git -C "$dest" checkout --quiet FETCH_HEAD
+  fi
+  if [ "$(git -C "$dest" rev-parse HEAD)" != "$sha" ]; then
+    echo "cached opengrep-rules at ${dest} does not match ${sha}" >&2
+    exit 2
+  fi
+  RULES_DIR="$dest"
 }
 
 new_repo() {
@@ -390,10 +443,135 @@ test_tree_scan_catches_secret_added_in_merge_commit() {
     not_contains "$GL_OUT" "$(leak_value)"
 }
 
+write_og_leak_fixture() {
+  local dir=$1
+  mkdir -p "$dir/.github/workflows"
+  cat > "$dir/.github/workflows/unsafe.yml" <<'YAML'
+name: fixture
+on: push
+jobs:
+  unsafe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: unsafe
+        env:
+          ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+        run: echo ok
+YAML
+}
+
+write_og_clean_fixture() {
+  local dir=$1
+  mkdir -p "$dir/.github/workflows"
+  cat > "$dir/.github/workflows/clean.yml" <<'YAML'
+name: clean fixture
+on: push
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: clean
+        run: echo ok
+YAML
+}
+
+make_og_runner() {
+  local runner=$1 rules=$2
+  rm -rf "$runner"
+  mkdir -p "$runner"
+  ln -s "$OPENGREP_BIN" "$runner/opengrep"
+  ln -s "$rules" "$runner/opengrep-rules"
+}
+
+OG_OUT=""
+OG_RC=0
+run_opengrep_scan() {
+  local runner=$1 configs=$2 paths=$3 error_mode=$4
+  local rc=0
+  OG_OUT=$(cd "$SCRATCH" && env \
+    RUNNER_TEMP="$runner" \
+    OPENGREP_CONFIGS="$configs" \
+    OPENGREP_PATHS="$paths" \
+    OPENGREP_ERROR="$error_mode" \
+    bash "$SCRATCH/opengrep-scan.sh" 2>&1) || rc=$?
+  OG_RC=$rc
+}
+
+test_opengrep_default_fails_and_prints_finding() {
+  local fixture="$SCRATCH/og-leak-default" runner="$SCRATCH/og-runner-default"
+  write_og_leak_fixture "$fixture"
+  make_og_runner "$runner" "$RULES_DIR"
+  run_opengrep_scan "$runner" "yaml/github-actions/security" "$fixture" "$OG_DEFAULT"
+
+  check "opengrep_error defaults to true" test "$OG_DEFAULT" = "true"
+  check "finding fails by default" test "$OG_RC" -ne 0
+  check "finding exit code is preserved" test "$OG_RC" -eq 1
+  check "finding is printed in the log" \
+    contains "$OG_OUT" "ACTIONS_ALLOW_UNSECURE_COMMANDS"
+  check "finding summary is printed" contains "$OG_OUT" "1 Code Finding"
+}
+
+test_opengrep_opt_out_reports_without_failing() {
+  local fixture="$SCRATCH/og-leak-optout" runner="$SCRATCH/og-runner-optout"
+  write_og_leak_fixture "$fixture"
+  make_og_runner "$runner" "$RULES_DIR"
+  run_opengrep_scan "$runner" "yaml/github-actions/security" "$fixture" false
+
+  check "explicit opengrep_error=false exits 0" test "$OG_RC" -eq 0
+  check "opt-out still prints the finding" \
+    contains "$OG_OUT" "ACTIONS_ALLOW_UNSECURE_COMMANDS"
+}
+
+test_opengrep_clean_code_passes_by_default() {
+  local fixture="$SCRATCH/og-clean" runner="$SCRATCH/og-runner-clean"
+  write_og_clean_fixture "$fixture"
+  make_og_runner "$runner" "$RULES_DIR"
+  run_opengrep_scan "$runner" "yaml/github-actions/security" "$fixture" "$OG_DEFAULT"
+
+  check "clean code exits 0 by default" test "$OG_RC" -eq 0
+  check "clean code has no finding" not_contains "$OG_OUT" "Code Finding"
+}
+
+test_opengrep_invalid_config_fails_in_both_modes() {
+  local fixture="$SCRATCH/og-invalid-fixture" bad_rules="$SCRATCH/bad-rules"
+  local direct_rc=0 mode runner
+  write_og_clean_fixture "$fixture"
+  mkdir -p "$bad_rules"
+  cat > "$bad_rules/broken.yaml" <<'YAML'
+rules:
+  - id: broken
+    languages: [yaml]
+    pattern: "["
+YAML
+
+  (cd "$SCRATCH" && "$OPENGREP_BIN" scan --quiet --disable-version-check \
+    --config "$bad_rules/broken.yaml" \
+    --text-output "$SCRATCH/direct-opengrep.txt" \
+    --sarif-output "$SCRATCH/direct-opengrep.sarif" \
+    "$fixture" > /dev/null 2>&1) || direct_rc=$?
+  check "invalid config makes direct opengrep fail non-zero" test "$direct_rc" -ne 0
+  check "invalid config uses a non-finding exit code" test "$direct_rc" -ne 1
+
+  for mode in "$OG_DEFAULT" false; do
+    runner="$SCRATCH/og-runner-invalid-${mode}"
+    make_og_runner "$runner" "$bad_rules"
+    run_opengrep_scan "$runner" "broken.yaml" "$fixture" "$mode"
+    check "invalid config is red with opengrep_error=${mode}" test "$OG_RC" -ne 0
+    check "invalid config preserves opengrep exit code with opengrep_error=${mode}" \
+      test "$OG_RC" -eq "$direct_rc"
+    check "invalid config reports opengrep's failure with opengrep_error=${mode}" \
+      contains "$OG_OUT" "opengrep: scan failed with exit code ${direct_rc} before writing a report"
+  done
+}
+
 extract_step "Scan git history" "$SCRATCH/gitleaks-history.sh"
 extract_step "Scan checked-out tree" "$SCRATCH/gitleaks-tree.sh"
+extract_step "Scan sources" "$SCRATCH/opengrep-scan.sh"
 
 ensure_gitleaks
+ensure_opengrep
+ensure_rules
+OG_DEFAULT=$(workflow_input_default opengrep_error)
 
 test_pr_mode_ignores_unrelated_branch_secret
 test_pr_mode_reports_finding_redacted
@@ -404,6 +582,10 @@ test_pr_mode_fails_closed_on_bad_shas
 test_pr_mode_empty_range_is_logged_explicitly
 test_tree_scan_catches_finding_with_triage
 test_tree_scan_catches_secret_added_in_merge_commit
+test_opengrep_default_fails_and_prints_finding
+test_opengrep_opt_out_reports_without_failing
+test_opengrep_clean_code_passes_by_default
+test_opengrep_invalid_config_fails_in_both_modes
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

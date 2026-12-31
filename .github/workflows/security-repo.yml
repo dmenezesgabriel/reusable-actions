@@ -69,14 +69,153 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" gitleaks
 
       - name: Scan git history
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          "${RUNNER_TEMP}/gitleaks" git --redact --no-banner --exit-code 1 .
+          report="${RUNNER_TEMP}/gitleaks-history.json"
+          log="${RUNNER_TEMP}/gitleaks-history.log"
+          rm -f "$report" "$log"
+          args=()
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            for side in base head; do
+              if [ "$side" = "base" ]; then sha=$BASE_SHA; else sha=$HEAD_SHA; fi
+              if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+                echo "gitleaks: pull_request ${side} SHA is not a 40-hex commit id" >&2
+                exit 1
+              fi
+              if ! resolved=$(git rev-parse --verify --quiet "${sha}^{commit}"); then
+                echo "gitleaks: pull_request ${side} SHA does not resolve to a commit: ${sha}" >&2
+                exit 1
+              fi
+              if [ "$resolved" != "$sha" ]; then
+                echo "gitleaks: pull_request ${side} SHA resolved unexpectedly: ${sha} -> ${resolved}" >&2
+                exit 1
+              fi
+            done
+            commits=$(git rev-list --count "${BASE_SHA}..${HEAD_SHA}")
+            if [ "$commits" -eq 0 ]; then
+              echo "gitleaks: pull_request range is empty (${BASE_SHA}..${HEAD_SHA}, 0 commits); skipping history scan; checked-out tree scan still runs"
+              exit 0
+            fi
+            echo "gitleaks: scanning ${commits} pull request commit(s) in ${BASE_SHA}..${HEAD_SHA}"
+            args+=(--log-opts="${BASE_SHA}..${HEAD_SHA}")
+          else
+            echo "gitleaks: scanning full git history (event: ${EVENT_NAME})"
+          fi
+          status=0
+          "${RUNNER_TEMP}/gitleaks" git --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$report" "${args[@]}" . >"$log" 2>&1 || status=$?
+          if [ ! -f "$report" ]; then
+            cat "$log" >&2
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
+            echo "gitleaks: history scan did not write a report" >&2
+            exit 1
+          fi
+          parse_status=0
+          python3 - "$report" <<'PY' || parse_status=$?
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1], encoding="utf-8") as fh:
+                  findings = json.load(fh)
+          except (OSError, ValueError) as exc:
+              print(f"gitleaks: cannot read report: {exc}", file=sys.stderr)
+              sys.exit(2)
+          if not isinstance(findings, list):
+              print("gitleaks: report is not a JSON list", file=sys.stderr)
+              sys.exit(2)
+
+          def clean(value):
+              text = json.dumps(str(value), ensure_ascii=True)[1:-1]
+              return text.replace("::", "\\u003a\\u003a")
+
+          for finding in findings:
+              if not isinstance(finding, dict):
+                  print("gitleaks: malformed report entry", file=sys.stderr)
+                  sys.exit(2)
+              print(
+                  "gitleaks finding:"
+                  f" rule={clean(finding.get('RuleID', ''))}"
+                  f" file={clean(finding.get('File', ''))}"
+                  f" line={clean(finding.get('StartLine', ''))}"
+                  f" commit={clean(finding.get('Commit', ''))}"
+                  f" fingerprint={clean(finding.get('Fingerprint', ''))}"
+                  " secret=REDACTED match=REDACTED"
+              )
+          sys.exit(1 if findings else 0)
+          PY
+          if [ "$parse_status" -eq 1 ]; then exit 1; fi
+          if [ "$parse_status" -ne 0 ]; then
+            cat "$log" >&2
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            cat "$log" >&2
+            exit "$status"
+          fi
 
       - name: Scan checked-out tree
         run: |
           set -euo pipefail
-          "${RUNNER_TEMP}/gitleaks" dir --redact --no-banner --exit-code 1 .
+          report="${RUNNER_TEMP}/gitleaks-tree.json"
+          log="${RUNNER_TEMP}/gitleaks-tree.log"
+          rm -f "$report" "$log"
+          status=0
+          "${RUNNER_TEMP}/gitleaks" dir --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$report" . >"$log" 2>&1 || status=$?
+          if [ ! -f "$report" ]; then
+            cat "$log" >&2
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
+            echo "gitleaks: tree scan did not write a report" >&2
+            exit 1
+          fi
+          parse_status=0
+          python3 - "$report" <<'PY' || parse_status=$?
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1], encoding="utf-8") as fh:
+                  findings = json.load(fh)
+          except (OSError, ValueError) as exc:
+              print(f"gitleaks: cannot read report: {exc}", file=sys.stderr)
+              sys.exit(2)
+          if not isinstance(findings, list):
+              print("gitleaks: report is not a JSON list", file=sys.stderr)
+              sys.exit(2)
+
+          def clean(value):
+              text = json.dumps(str(value), ensure_ascii=True)[1:-1]
+              return text.replace("::", "\\u003a\\u003a")
+
+          for finding in findings:
+              if not isinstance(finding, dict):
+                  print("gitleaks: malformed report entry", file=sys.stderr)
+                  sys.exit(2)
+              print(
+                  "gitleaks finding:"
+                  f" rule={clean(finding.get('RuleID', ''))}"
+                  f" file={clean(finding.get('File', ''))}"
+                  f" line={clean(finding.get('StartLine', ''))}"
+                  f" commit={clean(finding.get('Commit', ''))}"
+                  f" fingerprint={clean(finding.get('Fingerprint', ''))}"
+                  " secret=REDACTED match=REDACTED"
+              )
+          sys.exit(1 if findings else 0)
+          PY
+          if [ "$parse_status" -eq 1 ]; then exit 1; fi
+          if [ "$parse_status" -ne 0 ]; then
+            cat "$log" >&2
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            cat "$log" >&2
+            exit "$status"
+          fi
 
   actionlint:
     name: actionlint

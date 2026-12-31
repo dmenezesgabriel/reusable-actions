@@ -36,9 +36,9 @@ on:
         type: string
         default: "."
       opengrep_error:
-        description: Pass `--error` to opengrep so findings fail the job.
+        description: Pass `--error` to opengrep so findings fail the job. Set false to report findings without failing.
         type: boolean
-        default: false
+        default: true
 
 permissions: {}
 
@@ -382,8 +382,18 @@ jobs:
             args+=(--config "${rules}/${c}")
           done
           args+=(--text-output "${RUNNER_TEMP}/opengrep.txt" --sarif-output "${RUNNER_TEMP}/opengrep.sarif")
-          "${RUNNER_TEMP}/opengrep" "${args[@]}" "${scan_paths[@]}"
-          cat "${RUNNER_TEMP}/opengrep.txt"
+          status=0
+          "${RUNNER_TEMP}/opengrep" "${args[@]}" "${scan_paths[@]}" || status=$?
+          if [ -f "${RUNNER_TEMP}/opengrep.txt" ]; then
+            if ! cat "${RUNNER_TEMP}/opengrep.txt"; then
+              echo "opengrep: failed to print findings report" >&2
+              if [ "$status" -eq 0 ]; then status=1; fi
+            fi
+          fi
+          if [ "$status" -ne 0 ] && [ ! -s "${RUNNER_TEMP}/opengrep.txt" ]; then
+            echo "opengrep: scan failed with exit code ${status} before writing a report" >&2
+          fi
+          exit "$status"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

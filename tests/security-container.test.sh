@@ -70,8 +70,43 @@ FAKE
   check "scan keeps grype's findings output" contains "$out" "FAKE-CVE-2026-0001 High"
 }
 
+# The install script retries all curl errors and still enforces the checksum.
+test_install_script() {
+  local script="$SCRATCH/install.sh" temp="$SCRATCH/install-runner"
+  extract_run "Install pinned grype" "$script"
+  mkdir -p "$temp/bin" "$temp/stage"
+  printf '#!/usr/bin/env bash\necho fake grype\n' > "$temp/stage/grype"
+  chmod +x "$temp/stage/grype"
+  local source="$temp/src/grype_0.124.0_linux_amd64.tar.gz"
+  mkdir -p "$temp/src"
+  tar -czf "$source" -C "$temp/stage" grype
+  local good bad
+  good=$(sha256sum "$source" | cut -d' ' -f1)
+  bad=$(sha256sum /dev/null | cut -d' ' -f1)
+  cat > "$temp/bin/curl" <<FAKE
+#!/usr/bin/env bash
+echo "curl \$*" >> "$temp/curl.log"
+while [[ \$# -gt 0 ]]; do
+  if [[ \$1 == -o ]]; then cp "$source" "\$2"; fi
+  shift
+done
+FAKE
+  chmod +x "$temp/bin/curl"
+  RUNNER_TEMP="$temp" GRYPE_VERSION=0.124.0 GRYPE_SHA256="$good" \
+    PATH="$temp/bin:$PATH" bash "$script"
+  check "install uses retry-all-errors" grep -q -- "--retry-all-errors" "$temp/curl.log"
+  check "install extracts grype" test -x "$temp/grype"
+  local out status=0
+  RUNNER_TEMP="$temp" GRYPE_VERSION=0.124.0 GRYPE_SHA256="$bad" \
+    PATH="$temp/bin:$PATH" bash "$script" > "$SCRATCH/install.out" 2>&1 || status=$?
+  out=$(cat "$SCRATCH/install.out")
+  check "install rejects a wrong checksum" test "$status" -ne 0
+  check "install names the checksum failure" contains "$out" "FAILED"
+}
+
 test_grype_runs_on_pull_requests
 test_scan_script
+test_install_script
 
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES check(s) failed"; exit 1; }
 echo "all checks passed"

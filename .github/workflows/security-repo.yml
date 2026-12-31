@@ -68,6 +68,43 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" gitleaks
 
+      - name: Write gitleaks report parser
+        run: |
+          set -euo pipefail
+          cat > "${RUNNER_TEMP}/gitleaks-report.py" <<'PY'
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1], encoding="utf-8") as fh:
+                  findings = json.load(fh)
+          except (OSError, ValueError) as exc:
+              print(f"gitleaks: cannot read report: {exc}", file=sys.stderr)
+              sys.exit(2)
+          if not isinstance(findings, list):
+              print("gitleaks: report is not a JSON list", file=sys.stderr)
+              sys.exit(2)
+
+          def clean(value):
+              text = json.dumps(str(value), ensure_ascii=True)[1:-1]
+              return text.replace("::", "\\u003a\\u003a")
+
+          for finding in findings:
+              if not isinstance(finding, dict):
+                  print("gitleaks: malformed report entry", file=sys.stderr)
+                  sys.exit(2)
+              print(
+                  "gitleaks finding:"
+                  f" rule={clean(finding.get('RuleID', ''))}"
+                  f" file={clean(finding.get('File', ''))}"
+                  f" line={clean(finding.get('StartLine', ''))}"
+                  f" commit={clean(finding.get('Commit', ''))}"
+                  f" fingerprint={clean(finding.get('Fingerprint', ''))}"
+                  " secret=REDACTED match=REDACTED"
+              )
+          sys.exit(1 if findings else 0)
+          PY
+
       - name: Scan git history
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -115,39 +152,7 @@ jobs:
             exit 1
           fi
           parse_status=0
-          python3 - "$report" <<'PY' || parse_status=$?
-          import json
-          import sys
-
-          try:
-              with open(sys.argv[1], encoding="utf-8") as fh:
-                  findings = json.load(fh)
-          except (OSError, ValueError) as exc:
-              print(f"gitleaks: cannot read report: {exc}", file=sys.stderr)
-              sys.exit(2)
-          if not isinstance(findings, list):
-              print("gitleaks: report is not a JSON list", file=sys.stderr)
-              sys.exit(2)
-
-          def clean(value):
-              text = json.dumps(str(value), ensure_ascii=True)[1:-1]
-              return text.replace("::", "\\u003a\\u003a")
-
-          for finding in findings:
-              if not isinstance(finding, dict):
-                  print("gitleaks: malformed report entry", file=sys.stderr)
-                  sys.exit(2)
-              print(
-                  "gitleaks finding:"
-                  f" rule={clean(finding.get('RuleID', ''))}"
-                  f" file={clean(finding.get('File', ''))}"
-                  f" line={clean(finding.get('StartLine', ''))}"
-                  f" commit={clean(finding.get('Commit', ''))}"
-                  f" fingerprint={clean(finding.get('Fingerprint', ''))}"
-                  " secret=REDACTED match=REDACTED"
-              )
-          sys.exit(1 if findings else 0)
-          PY
+          python3 "${RUNNER_TEMP}/gitleaks-report.py" "$report" || parse_status=$?
           if [ "$parse_status" -eq 1 ]; then exit 1; fi
           if [ "$parse_status" -ne 0 ]; then
             cat "$log" >&2
@@ -174,39 +179,7 @@ jobs:
             exit 1
           fi
           parse_status=0
-          python3 - "$report" <<'PY' || parse_status=$?
-          import json
-          import sys
-
-          try:
-              with open(sys.argv[1], encoding="utf-8") as fh:
-                  findings = json.load(fh)
-          except (OSError, ValueError) as exc:
-              print(f"gitleaks: cannot read report: {exc}", file=sys.stderr)
-              sys.exit(2)
-          if not isinstance(findings, list):
-              print("gitleaks: report is not a JSON list", file=sys.stderr)
-              sys.exit(2)
-
-          def clean(value):
-              text = json.dumps(str(value), ensure_ascii=True)[1:-1]
-              return text.replace("::", "\\u003a\\u003a")
-
-          for finding in findings:
-              if not isinstance(finding, dict):
-                  print("gitleaks: malformed report entry", file=sys.stderr)
-                  sys.exit(2)
-              print(
-                  "gitleaks finding:"
-                  f" rule={clean(finding.get('RuleID', ''))}"
-                  f" file={clean(finding.get('File', ''))}"
-                  f" line={clean(finding.get('StartLine', ''))}"
-                  f" commit={clean(finding.get('Commit', ''))}"
-                  f" fingerprint={clean(finding.get('Fingerprint', ''))}"
-                  " secret=REDACTED match=REDACTED"
-              )
-          sys.exit(1 if findings else 0)
-          PY
+          python3 "${RUNNER_TEMP}/gitleaks-report.py" "$report" || parse_status=$?
           if [ "$parse_status" -eq 1 ]; then exit 1; fi
           if [ "$parse_status" -ne 0 ]; then
             cat "$log" >&2

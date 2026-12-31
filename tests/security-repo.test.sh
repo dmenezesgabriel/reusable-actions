@@ -101,15 +101,27 @@ ensure_gitleaks() {
   GITLEAKS_BIN="$dest"
 }
 
+workflow_opengrep_asset() {
+  local asset
+  asset=$(grep -oE 'github\.com/opengrep/opengrep/releases/download/v\$\{OPENGREP_VERSION\}/[^"]+' "$WORKFLOW" | head -n 1)
+  asset=${asset##*/}
+  if [ -z "$asset" ]; then
+    echo "missing opengrep asset URL in ${WORKFLOW}" >&2
+    exit 2
+  fi
+  printf '%s\n' "$asset"
+}
+
 ensure_opengrep() {
-  local version sha dest archive
+  local version sha dest archive asset
   version=$(workflow_env_value OPENGREP_VERSION)
   sha=$(workflow_env_value OPENGREP_SHA256)
+  asset=$(workflow_opengrep_asset)
   dest="$CACHE_DIR/opengrep-${version}"
   if [ ! -x "$dest" ]; then
     archive="$CACHE_DIR/opengrep_${version}_download"
-    curl -fsSL --retry 3 -o "$archive" \
-      "https://github.com/opengrep/opengrep/releases/download/v${version}/opengrep_manylinux_x86"
+    curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
+      "https://github.com/opengrep/opengrep/releases/download/v${version}/${asset}"
     echo "${sha}  ${archive}" | sha256sum -c - >&2
     mv "$archive" "$dest"
     chmod +x "$dest"

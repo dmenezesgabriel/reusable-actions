@@ -87,8 +87,8 @@ Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_reque
 | Input | Default | Notes |
 | --- | --- | --- |
 | `python-version` | `""` | Empty reads `.python-version`; with neither, the runner's **system Python** is used (version depends on the runner image). |
-| `uv-version` | `0.11.8` | Built-in checksums exist only for this version; for another version also pass `uv-checksum`. |
-| `uv-checksum` | `""` | Empty selects the built-in SHA256 for `uv-version` on the runner (Linux `X64` or `ARM64`); unsupported OS/arch fails naming it. Set to override. |
+| `uv-version` | `0.14.0` | Built-in checksums exist for `0.11.8` and `0.14.0`; for another version also pass `uv-checksum`. |
+| `uv-checksum` | `""` | Empty selects the built-in SHA256 for `uv-version` on the runner (Linux `X64` or `ARM64`); unsupported OS/arch or a version without a built-in checksum fails naming it. Set to override. |
 | `enable-cache` | `"false"` | Secure by default (no cache poisoning in release/deploy jobs); opt in with `"true"` from build/test jobs. |
 | `sync` | `"true"` | Run `uv sync` after installing uv. |
 | `sync-args` | `--locked` | Whitespace-separated `uv sync` arguments. **Replaces** the default (`--locked` and `--frozen` conflict). Passed via `env`, split into a bash array, never interpolated into the script; no shell quoting. |

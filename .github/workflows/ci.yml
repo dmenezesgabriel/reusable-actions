@@ -147,11 +147,22 @@ jobs:
       - name: Verify uv version and extra sync args
         run: |
           set -euo pipefail
-          test "$(uv --version | cut -d' ' -f2)" = "0.11.8"
+          test "$(uv --version | cut -d' ' -f2)" = "0.14.0"
           uv --project tests/fixtures/uv-project run --no-sync python -c "import six; print(six.__version__)"
 
-      # Runs after the positive checks: a cached uv 0.11.8 would skip
-      # checksum verification, so use a version that is not installed yet.
+      - name: Install explicit uv 0.11.8 with its built-in checksum
+        uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        with:
+          uv-version: "0.11.8"
+          sync: "false"
+
+      - name: Verify explicit uv 0.11.8
+        run: |
+          set -euo pipefail
+          test "$(uv --version | cut -d' ' -f2)" = "0.11.8"
+
+      # Runs after the positive checks: a cached uv version would skip
+      # checksum verification, so use 0.11.7, which is not installed yet.
       - id: wrong-checksum
         uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
         continue-on-error: true
@@ -166,6 +177,20 @@ jobs:
         run: |
           set -euo pipefail
           test "$WRONG_CHECKSUM_OUTCOME" = "failure"
+
+      - id: unknown-version
+        uses: ./actions/setup-uv # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+        continue-on-error: true
+        with:
+          uv-version: "0.11.6"
+          sync: "false"
+
+      - name: Verify version without a built-in checksum fails
+        env:
+          UNKNOWN_VERSION_OUTCOME: ${{ steps.unknown-version.outcome }}
+        run: |
+          set -euo pipefail
+          test "$UNKNOWN_VERSION_OUTCOME" = "failure"
 
   test-bump-ekit-ref:
     name: test-bump-ekit-ref

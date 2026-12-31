@@ -2,6 +2,10 @@ name: Reusable container image scanner
 
 on:
   workflow_call:
+    outputs:
+      db_cache_key:
+        description: Cache key for the grype vulnerability DB; empty when the scan runs uncached.
+        value: ${{ jobs.grype.outputs.db_cache_key }}
     inputs:
       dockerfile:
         description: Path to Dockerfile.
@@ -33,6 +37,8 @@ permissions: {}
 jobs:
   grype:
     name: grype
+    outputs:
+      db_cache_key: ${{ steps.db-key.outputs.key }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

@@ -46,6 +46,47 @@ jobs:
       context: "."
       image_tag: "reusable-actions-fixture:smoke"
 
+  negative-control-grype-cached:
+    name: negative-control-grype-cached
+    needs: security-container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore vulnerability DB cache
+        if: ${{ needs.security-container.outputs.db_cache_key != '' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: ${{ needs.security-container.outputs.db_cache_key }}
+
+      - name: Run negative control with DB cache
+        env:
+          RUN_LIVE_NEGATIVE_CONTROL: "1"
+        run: tests/security-container.test.sh
+
+  negative-control-grype-uncached:
+    name: negative-control-grype-uncached
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run negative control without DB cache
+        env:
+          RUN_LIVE_NEGATIVE_CONTROL: "1"
+        run: tests/security-container.test.sh
+
   test-security-container:
     name: test-security-container
     runs-on: ubuntu-24.04

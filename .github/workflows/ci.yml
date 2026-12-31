@@ -419,3 +419,6 @@ jobs:
 
       - name: Run pin consistency tests
         run: tests/pins.test.sh
+
+      - name: Run docs consistency tests
+        run: tests/docs.test.sh

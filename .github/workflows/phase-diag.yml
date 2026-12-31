@@ -1,0 +1,63 @@
+name: phase-diag
+on:
+  pull_request:
+    types: [opened, synchronize]
+permissions: {}
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install grype
+        env:
+          GRYPE_VERSION: "0.121.1"
+          GRYPE_SHA256: "bc3ea3f9e6fd56ac781c08c6c5e614271b79f438200757f6932085c19b0a4657"
+        run: |
+          set -euo pipefail
+          archive="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/${archive}"
+          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" grype
+      - name: Measure phases
+        run: |
+          set -euo pipefail
+          G="${RUNNER_TEMP}/grype"
+          stamp() { while IFS= read -r line; do printf '%s %s\n' "$(date +%s.%N)" "$line"; done; }
+          echo "=== listing ==="
+          curl -fsSL -o "${RUNNER_TEMP}/latest.json" -w 'listing http=%{http_code} size=%{size_download} total=%{time_total}\n' https://grype.anchore.io/databases/v6/latest.json
+          cat "${RUNNER_TEMP}/latest.json"
+          echo "=== db update cold ==="
+          mkdir -p "${RUNNER_TEMP}/db1"
+          st=$(date +%s.%N)
+          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv db update 2>&1 | stamp
+          en=$(date +%s.%N)
+          echo "db update total: $(perl -e "printf '%.3f', $en-$st")s"
+          find "${RUNNER_TEMP}/db1" -maxdepth 3 -type f -printf '%s %p\n'
+          du -sb "${RUNNER_TEMP}/db1"
+          echo "=== db status ==="
+          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" db status
+          echo "=== build scratch image ==="
+          printf 'FROM scratch\nCOPY LICENSE /LICENSE\n' > "${RUNNER_TEMP}/Dockerfile"
+          docker build -q -f "${RUNNER_TEMP}/Dockerfile" --tag reusable-scan:local .
+          echo "=== scan warm (default update/app check) ==="
+          st=$(date +%s.%N)
+          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
+          en=$(date +%s.%N)
+          echo "warm scan total: $(perl -e "printf '%.3f', $en-$st")s"
+          echo "=== scan warm no app update ==="
+          st=$(date +%s.%N)
+          GRYPE_CHECK_FOR_APP_UPDATE=false GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db1" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
+          en=$(date +%s.%N)
+          echo "warm scan no-app-update total: $(perl -e "printf '%.3f', $en-$st")s"
+          echo "=== scan cold ==="
+          mkdir -p "${RUNNER_TEMP}/db2"
+          st=$(date +%s.%N)
+          GRYPE_DB_CACHE_DIR="${RUNNER_TEMP}/db2" "$G" -vv "docker:reusable-scan:local" --only-fixed --fail-on medium 2>&1 | stamp
+          en=$(date +%s.%N)
+          echo "cold scan total: $(perl -e "printf '%.3f', $en-$st")s"

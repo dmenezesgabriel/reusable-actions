@@ -50,6 +50,44 @@ jobs:
           echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" grype
 
+      - name: Resolve vulnerability DB cache key
+        id: db-key
+        env:
+          RUNNER_OS: ${{ runner.os }}
+          DB_LISTING_URL: "https://grype.anchore.io/databases/v6/latest.json"
+        run: |
+          set -euo pipefail
+          key=""
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          if ! curl -fsSL --retry 3 --retry-all-errors --max-time 30 -o "$body" "$DB_LISTING_URL"; then
+            echo "::warning::Could not fetch ${DB_LISTING_URL}; scanning without a DB cache"
+          else
+            checksum=""
+            if matches=$(grep -Eo '"checksum"[[:space:]]*:[[:space:]]*"sha256:[0-9a-f]{64}"' "$body"); then
+              IFS= read -r first <<< "$matches"
+              checksum=$(printf '%s' "$first" | sed -E 's/.*sha256:([0-9a-f]{64}).*/\1/')
+            fi
+            if [[ ! $checksum =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::warning::No valid DB checksum in ${DB_LISTING_URL}; scanning without a DB cache"
+            else
+              key="grype-db-${RUNNER_OS}-${GRYPE_VERSION}-${checksum}"
+              echo "Using vulnerability DB cache key: ${key}"
+            fi
+          fi
+          echo "key=${key}" >> "$GITHUB_OUTPUT"
+
+      # Keyed to the exact checksum of the DB the listing currently points at, so a hit
+      # cannot be stale; grype's own update, age and hash checks stay enabled as a second
+      # line of defence.
+      - name: Restore vulnerability DB cache
+        id: db-cache
+        if: ${{ steps.db-key.outputs.key != '' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: ${{ steps.db-key.outputs.key }}
+
       - name: Build target image
         env:
           DOCKERFILE: ${{ inputs.dockerfile }}
@@ -68,6 +106,9 @@ jobs:
         env:
           IMAGE_TAG: ${{ inputs.image_tag }}
           FAIL_ON: ${{ inputs.fail_on }}
+          GRYPE_DB_AUTO_UPDATE: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_DB_VALIDATE_BY_HASH_ON_START: "true"
         run: |
           set -euo pipefail
           "${RUNNER_TEMP}/grype" "docker:${IMAGE_TAG}" --only-fixed --fail-on "$FAIL_ON"

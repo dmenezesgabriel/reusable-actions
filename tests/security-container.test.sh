@@ -33,6 +33,38 @@ extract_run() {
   [[ -s $dest ]] || { echo "could not extract run block for '$name'" >&2; return 2; }
 }
 
+# Print the YAML block of the step named $1 (from its name to the next step).
+extract_step() {
+  local name=$1
+  awk -v name="      - name: $name" '
+    $0 == name { found = 1; print; next }
+    found && /^      - / { exit }
+    found { print }
+  ' "$WORKFLOW"
+}
+
+# Every uses: must be an actions/* or github/* action pinned to a 40-hex SHA
+# with a # vX.Y.Z comment. Handles quoted values too.
+uses_allowlist_ok() {
+  local file=$1 lineno=0 raw value failed=0
+  while IFS= read -r raw || [[ -n $raw ]]; do
+    lineno=$((lineno + 1))
+    [[ $raw =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]] || continue
+    value=${BASH_REMATCH[2]}
+    value=${value%"${value##*[![:space:]]}"}
+    if [[ $value =~ ^\"(actions|github)/[A-Za-z0-9._/-]+@[0-9a-f]{40}\"[[:space:]]+#[[:space:]]+v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then continue; fi
+    if [[ $value =~ ^\'(actions|github)/[A-Za-z0-9._/-]+@[0-9a-f]{40}\'[[:space:]]+#[[:space:]]+v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then continue; fi
+    if [[ $value =~ ^(actions|github)/[A-Za-z0-9._/-]+@[0-9a-f]{40}[[:space:]]+#[[:space:]]+v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then continue; fi
+    echo "line ${lineno}: disallowed or unpinned uses: ${value}" >&2
+    failed=1
+  done < "$file"
+  return "$failed"
+}
+
+db_cache_step_has_restore_keys() {
+  grep -q "restore-keys" < <(extract_step "Restore vulnerability DB cache")
+}
+
 # The grype job must run on pull_request events; callers that want to skip it
 # guard at their own call site.
 test_grype_runs_on_pull_requests() {
@@ -148,7 +180,8 @@ FAKE
   out=$(run_key "" 1)
   check "unreachable listing falls back to no cache" grep -qx "key=" "$temp/out"
   check "unreachable listing is reported" contains "$out" "Could not fetch"
-  check "cache has no restore-keys" fails grep -q "restore-keys" "$WORKFLOW"
+  check "DB cache step is present" grep -q "actions/cache@" <(extract_step "Restore vulnerability DB cache")
+  check "DB cache has no restore-keys" fails db_cache_step_has_restore_keys
   check "cache restore is skipped when key is empty" grep -q \
     "if: \${{ steps.db-key.outputs.key != '' }}" "$WORKFLOW"
   check "db_cache input defaults to true" awk \
@@ -194,13 +227,145 @@ test_build_mode_script() {
      f && /^      [a-z_]+:$/ { f = 0 }
      f && /^        default: false$/ { ok = 1 }
      END { exit !ok }' "$WORKFLOW"
-  check "setup-buildx is pinned" grep -q \
-    "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1" "$WORKFLOW"
-  check "build-push is pinned" grep -q \
-    "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0" "$WORKFLOW"
-  check "build-push loads under the scan tag" grep -q "^          load: true$" "$WORKFLOW"
   check "plain docker build runs when Buildx is off" grep -q \
     "if: \${{ steps.build-mode.outputs.buildx != 'true' }}" "$WORKFLOW"
+}
+
+# Every uses: stays inside the allowlist of a caller that permits only
+# actions/* and github/*, pinned to a full SHA with a version comment.
+test_container_uses_allowlist() {
+  check "workflow uses: are only actions/* or github/* and pinned" \
+    uses_allowlist_ok "$WORKFLOW"
+  local unquoted="$SCRATCH/uses-docker.yml" quoted="$SCRATCH/uses-docker-quoted.yml"
+  local out status=0
+  sed 's|actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1|docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1|' \
+    "$WORKFLOW" > "$unquoted"
+  out=$(uses_allowlist_ok "$unquoted" 2>&1) || status=$?
+  check "unquoted docker action fails allowlist check" test "$status" -ne 0
+  check "unquoted docker action failure names the action" contains "$out" \
+    "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069"
+  sed 's|uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1|uses: "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069" # v4.4.1|' \
+    "$WORKFLOW" > "$quoted"
+  status=0
+  out=$(uses_allowlist_ok "$quoted" 2>&1) || status=$?
+  check "quoted docker action fails allowlist check" test "$status" -ne 0
+  check "quoted docker action failure names the action" contains "$out" \
+    "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069"
+  sed 's|actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1|actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b|' \
+    "$WORKFLOW" > "$SCRATCH/uses-short-sha.yml"
+  status=0
+  out=$(uses_allowlist_ok "$SCRATCH/uses-short-sha.yml" 2>&1) || status=$?
+  check "short SHA fails allowlist check" test "$status" -ne 0
+  check "short SHA failure names the line" contains "$out" "disallowed or unpinned uses"
+}
+
+# The cache key hashes the build inputs and changes with the commit; values
+# with slashes or spaces never reach the cache key raw.
+test_buildx_cache_key_script() {
+  local script="$SCRATCH/buildx-key.sh" temp="$SCRATCH/buildx-key-runner"
+  extract_run "Resolve Buildx cache key" "$script"
+  mkdir -p "$temp"
+  local sha
+  sha=$(printf 'a%.0s' {1..40})
+  run_key() {
+    : > "$temp/out"
+    env DOCKERFILE="$1" CONTEXT="$2" TARGET="$3" RUNNER_OS=Linux GITHUB_SHA="$sha" \
+      GITHUB_OUTPUT="$temp/out" bash "$script" >/dev/null
+    cat "$temp/out"
+  }
+  local out key1 key2 key3
+  out=$(run_key "images/app/Dockerfile" "." "")
+  check "cache key has buildx prefix, OS, sha256 scope and commit" grep -Eq \
+    "^key=buildx-Linux-[0-9a-f]{64}-${sha}$" "$temp/out"
+  check "cache restore prefix ends before the commit" grep -Eq \
+    "^restore-key=buildx-Linux-[0-9a-f]{64}-$" "$temp/out"
+  key1=$(sed -n 's/^key=//p' "$temp/out")
+  out=$(run_key "images/app/Dockerfile" "." "runtime")
+  key2=$(sed -n 's/^key=//p' "$temp/out")
+  check "a different target gets a different cache key" test "$key1" != "$key2"
+  out=$(run_key "images/other/Dockerfile" "." "runtime")
+  key3=$(sed -n 's/^key=//p' "$temp/out")
+  check "a different Dockerfile gets a different cache key" test "$key2" != "$key3"
+  out=$(run_key "dir with spaces/Docker file" "." "")
+  check "unsafe input characters stay out of the key" grep -Eq \
+    "^key=buildx-Linux-[0-9a-f]{64}-${sha}$" "$temp/out"
+  check "cache key has no spaces" fails grep -q " " "$temp/out"
+}
+
+# The Buildx build step uses a pinned docker-container builder, loads the
+# image under the scan tag, honours target, reads and writes a local cache in
+# fresh directories, and propagates a failing build.
+test_buildx_script() {
+  local script="$SCRATCH/buildx.sh" temp="$SCRATCH/buildx-runner"
+  extract_run "Build target image with Buildx cache" "$script"
+  mkdir -p "$temp/runner"
+  cat > "$temp/docker" <<'FAKE'
+#!/usr/bin/env bash
+echo "docker $*" >> "$FAKE_LOG"
+if [[ $1 == buildx && $2 == create ]]; then exit 0; fi
+if [[ $1 == buildx && $2 == build ]]; then
+  if [[ ${FAKE_DOCKER_FAIL:-0} -ne 0 ]]; then
+    echo "fake build failed" >&2
+    exit "${FAKE_DOCKER_FAIL}"
+  fi
+  dest=""
+  for arg in "$@"; do
+    if [[ $arg == type=local,dest=*,* ]]; then
+      dest=${arg#type=local,dest=}
+      dest=${dest%%,*}
+    fi
+  done
+  if [[ -n $dest ]]; then
+    mkdir -p "$dest"
+    printf '%s\n' "${FAKE_CACHE_MARKER:-fresh}" > "$dest/index.json"
+    printf '%s\n' blob > "$dest/blob"
+  fi
+  exit 0
+fi
+echo "unexpected docker invocation: $*" >&2
+exit 90
+FAKE
+  chmod +x "$temp/docker"
+  run_build() {
+    : > "$temp/docker.log"
+    env PATH="$temp:$PATH" FAKE_LOG="$temp/docker.log" RUNNER_TEMP="$temp/runner" \
+      DOCKERFILE=Dockerfile CONTEXT=/ctx IMAGE_TAG=img:test BUILDKIT_IMAGE=pinned-kit \
+      "$@" bash "$script"
+  }
+  run_build TARGET=
+  check "buildx uses a docker-container builder with the pinned BuildKit image" \
+    grep -q -- "buildx create --name grype-scan --driver docker-container --driver-opt image=pinned-kit --use" "$temp/docker.log"
+  check "buildx loads the image under the scan tag" \
+    grep -q -- "buildx build --load -f Dockerfile --tag img:test" "$temp/docker.log"
+  check "target unset omits --target" fails grep -q -- "--target" "$temp/docker.log"
+  check "cache miss omits --cache-from" fails grep -q -- "--cache-from" "$temp/docker.log"
+  check "cache-to writes a fresh local directory" \
+    grep -q -- "--cache-to type=local,dest=${temp}/runner/buildx-cache-fresh,mode=max" "$temp/docker.log"
+  check "successful build moves the fresh cache into place" \
+    grep -qx fresh "$temp/runner/buildx-cache/index.json"
+
+  mkdir -p "$temp/runner/buildx-cache"
+  printf 'old\n' > "$temp/runner/buildx-cache/stale-blob"
+  printf 'old\n' > "$temp/runner/buildx-cache/index.json"
+  run_build TARGET=builder FAKE_CACHE_MARKER=new
+  check "target set passes --target" grep -q -- "--target builder" "$temp/docker.log"
+  check "restored cache is passed with --cache-from" \
+    grep -q -- "--cache-from type=local,src=${temp}/runner/buildx-cache " "$temp/docker.log"
+  check "build context is passed last" grep -q -- " /ctx$" "$temp/docker.log"
+  check "old local cache files are replaced, not accumulated" \
+    fails test -e "$temp/runner/buildx-cache/stale-blob"
+  check "rebuilt cache is moved into place" \
+    grep -qx new "$temp/runner/buildx-cache/index.json"
+
+  local status=0
+  run_build TARGET= FAKE_DOCKER_FAIL=42 > "$SCRATCH/buildx-fail.out" 2>&1 || status=$?
+  check "failing build exits non-zero" test "$status" -ne 0
+  check "failing build keeps the build failure message" \
+    contains "$(cat "$SCRATCH/buildx-fail.out")" "fake build failed"
+  check "Buildx restore runs only in Buildx mode" grep -q \
+    "if: \${{ steps.build-mode.outputs.buildx == 'true' }}" <(extract_step "Restore Buildx layer cache")
+  check "Buildx build runs only in Buildx mode" grep -q \
+    "if: \${{ steps.build-mode.outputs.buildx == 'true' }}" <(extract_step "Build target image with Buildx cache")
 }
 
 # Live negative control: builds the pinned vulnerable fixture and runs the
@@ -235,6 +400,9 @@ test_scan_script
 test_install_script
 test_cache_key_script
 test_build_mode_script
+test_container_uses_allowlist
+test_buildx_cache_key_script
+test_buildx_script
 test_vulnerable_fixture_is_pinned
 if [[ ${RUN_LIVE_NEGATIVE_CONTROL:-0} == 1 ]]; then
   test_live_negative_control

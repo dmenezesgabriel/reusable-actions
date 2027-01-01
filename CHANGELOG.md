@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **security-container:** replace docker actions with buildx local cache ([708a175](https://github.com/dmenezesgabriel/reusable-actions/commit/708a17591e763c74254aac2244a14993eb6b09cc))
+
 ## [0.3.0](https://github.com/dmenezesgabriel/reusable-actions/compare/v0.2.3...v0.3.0) (2026-12-31)
 
 

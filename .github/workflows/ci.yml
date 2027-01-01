@@ -46,6 +46,19 @@ jobs:
       context: "."
       image_tag: "reusable-actions-fixture:smoke"
 
+  # Separate job so the default plain build above stays covered. It waits for
+  # that job to reuse the vulnerability DB cache it saved.
+  security-container-buildx:
+    needs: security-container
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-container.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects $/...
+    with:
+      dockerfile: "tests/fixtures/Dockerfile"
+      context: "."
+      image_tag: "reusable-actions-fixture:smoke-buildx"
+      buildx_cache: true
+
   negative-control-grype-cached:
     name: negative-control-grype-cached
     needs: security-container

@@ -117,22 +117,57 @@ jobs:
           fi
           echo "buildx=${buildx}" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Docker Buildx
+      - name: Resolve Buildx cache key
+        id: buildx-key
         if: ${{ steps.build-mode.outputs.buildx == 'true' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          CONTEXT: ${{ inputs.context }}
+          TARGET: ${{ inputs.target }}
+          RUNNER_OS: ${{ runner.os }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          scope=$(printf '%s\0%s\0%s' "$DOCKERFILE" "$CONTEXT" "$TARGET" | sha256sum | cut -d' ' -f1)
+          prefix="buildx-${RUNNER_OS}-${scope}-"
+          echo "key=${prefix}${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "restore-key=${prefix}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Buildx layer cache
+        if: ${{ steps.build-mode.outputs.buildx == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildx-cache
+          key: ${{ steps.buildx-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.buildx-key.outputs.restore-key }}
 
       - name: Build target image with Buildx cache
         if: ${{ steps.build-mode.outputs.buildx == 'true' }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ inputs.context }}
-          file: ${{ inputs.dockerfile }}
-          target: ${{ inputs.target }}
-          tags: ${{ inputs.image_tag }}
-          load: true
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          CONTEXT: ${{ inputs.context }}
+          TARGET: ${{ inputs.target }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          BUILDKIT_IMAGE: "moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+        run: |
+          set -euo pipefail
+          cache_dir="${RUNNER_TEMP}/buildx-cache"
+          fresh_dir="${RUNNER_TEMP}/buildx-cache-fresh"
+          rm -rf "$fresh_dir"
+          docker buildx create --name grype-scan --driver docker-container \
+            --driver-opt "image=${BUILDKIT_IMAGE}" --use
+          args=(buildx build --load -f "$DOCKERFILE" --tag "$IMAGE_TAG")
+          if [ -n "$TARGET" ]; then
+            args+=(--target "$TARGET")
+          fi
+          if [ -f "${cache_dir}/index.json" ]; then
+            args+=(--cache-from "type=local,src=${cache_dir}")
+          fi
+          args+=(--cache-to "type=local,dest=${fresh_dir},mode=max")
+          docker "${args[@]}" "$CONTEXT"
+          rm -rf "$cache_dir"
+          mv "$fresh_dir" "$cache_dir"
 
       - name: Build target image
         if: ${{ steps.build-mode.outputs.buildx != 'true' }}

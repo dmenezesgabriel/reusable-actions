@@ -109,6 +109,12 @@ Bump PRs from `bump-ekit-ref.yml` are opened with `GITHUB_TOKEN`, so `pull_reque
     sync-args: --all-packages --dev --frozen --extra transformers --extra evaluation
 ```
 
+## Upgrading to v0.3.1
+
+No input changes are needed.
+
+- `security-container.yml`: no longer uses any `docker/*` action. For this workflow only, a strict Actions allowlist needs only `actions/*` and this repository; if you added `docker/*` to an allowlist for v0.3.0, you can remove it.
+
 ## Upgrading to v0.3.0
 
 Job names, and so required check names, are unchanged.
